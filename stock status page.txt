@@ -1,0 +1,1092 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import Header from '../Header';
+import Loader from '../../Loader';
+
+const StockStatus = () => {
+    const [allItems, setAllItems] = useState([]);
+    const [filteredItems, setFilteredItems] = useState([]);
+    const [displayOptions, setDisplayOptions] = useState({
+        showPurchaseValue: false,
+        showSalesValue: false
+    });
+    const [company, setCompany] = useState({
+        company: null,
+        fiscalYear: null
+    });
+    const [loading, setLoading] = useState({
+        initial: true,
+        table: false,
+        printAll: false
+    });
+    const [error, setError] = useState(null);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [sortConfig, setSortConfig] = useState({
+        key: null,
+        direction: 'ascending'
+    });
+    const [selectedRowIndex, setSelectedRowIndex] = useState(-1);
+    const [visibleRange, setVisibleRange] = useState({ start: 0, end: 50 });
+    const navigate = useNavigate();
+    const searchInputRef = useRef(null);
+    const tableBodyRef = useRef(null);
+    const tableContainerRef = useRef(null);
+    const abortControllerRef = useRef(null);
+    const lastInteractionTime = useRef(Date.now());
+    const rowHeight = 35;
+    const bufferItems = 20;
+    const isScrolling = useRef(false);
+    const scrollAnimationRef = useRef(null);
+    const dataFetchTime = useRef(0);
+    const requestFrameRef = useRef(null);
+    const sortWorkerRef = useRef(null);
+
+    const api = axios.create({
+        baseURL: process.env.REACT_APP_API_BASE_URL,
+        withCredentials: true,
+    });
+
+    // Create Web Worker for sorting
+    useEffect(() => {
+        if (window.Worker) {
+            const sortWorkerCode = `
+                self.onmessage = function(e) {
+                    const { items, key, direction, numericFields } = e.data;
+                    
+                    const sortedItems = [...items].sort((a, b) => {
+                        if (numericFields.includes(key)) {
+                            const aValue = a[key] || 0;
+                            const bValue = b[key] || 0;
+                            return direction === 'ascending' ? aValue - bValue : bValue - aValue;
+                        }
+                        
+                        const aValue = (a[key] || '').toString().toLowerCase();
+                        const bValue = (b[key] || '').toString().toLowerCase();
+                        
+                        return direction === 'ascending' 
+                            ? aValue.localeCompare(bValue) 
+                            : bValue.localeCompare(aValue);
+                    });
+                    
+                    postMessage(sortedItems);
+                };
+            `;
+            
+            const blob = new Blob([sortWorkerCode], { type: 'application/javascript' });
+            sortWorkerRef.current = new Worker(URL.createObjectURL(blob));
+            
+            sortWorkerRef.current.onmessage = (e) => {
+                setFilteredItems(e.data);
+            };
+            
+            return () => {
+                if (sortWorkerRef.current) {
+                    sortWorkerRef.current.terminate();
+                }
+            };
+        }
+    }, []);
+
+    // Fetch company data
+    useEffect(() => {
+        const fetchCompanyData = async () => {
+            try {
+                const response = await api.get('/api/my-company');
+                if (response.data.success) {
+                    const { company: companyData, currentFiscalYear } = response.data;
+                    setCompany(prev => ({
+                        ...prev,
+                        company: {
+                            ...prev.company,
+                            currentCompanyName: companyData.currentCompanyName,
+                            address: companyData.address,
+                            city: companyData.city,
+                            pan: companyData.pan,
+                            ward: companyData.ward
+                        },
+                        fiscalYear: currentFiscalYear
+                    }));
+                }
+            } catch (err) {
+                console.error('Error fetching company data:', err);
+            }
+        };
+
+        fetchCompanyData();
+    }, []);
+
+    // Fetch all stock items with performance optimization
+    const fetchAllStockItems = useCallback(async () => {
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+        }
+
+        abortControllerRef.current = new AbortController();
+
+        try {
+            setLoading(prev => ({ ...prev, initial: true }));
+            dataFetchTime.current = Date.now();
+
+            const response = await api.get(`/api/retailer/stock-status?limit=10000`, {
+                signal: abortControllerRef.current.signal
+            });
+
+            // Use requestAnimationFrame for smoother UI updates
+            if (requestFrameRef.current) {
+                cancelAnimationFrame(requestFrameRef.current);
+            }
+            
+            requestFrameRef.current = requestAnimationFrame(() => {
+                setAllItems(response.data.items);
+                setFilteredItems(response.data.items);
+                setCompany({
+                    company: response.data.company,
+                    fiscalYear: response.data.fiscalYear
+                });
+                
+                setLoading(prev => ({ ...prev, initial: false }));
+            });
+            
+        } catch (err) {
+            if (err.name === 'AbortError' || err.name === 'CanceledError') {
+                return;
+            }
+
+            setError(err.response?.data?.error || 'Failed to fetch stock status');
+            setLoading(prev => ({ ...prev, initial: false }));
+        }
+    }, []);
+
+    // Cleanup on unmount
+    useEffect(() => {
+        fetchAllStockItems();
+
+        return () => {
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort();
+            }
+            if (scrollAnimationRef.current) {
+                cancelAnimationFrame(scrollAnimationRef.current);
+            }
+            if (requestFrameRef.current) {
+                cancelAnimationFrame(requestFrameRef.current);
+            }
+        };
+    }, [fetchAllStockItems]);
+
+    // Virtualization - optimized scroll handling with throttling
+    useEffect(() => {
+        let ticking = false;
+
+        const handleScroll = () => {
+            if (!ticking && tableContainerRef.current) {
+                requestAnimationFrame(() => {
+                    const scrollTop = tableContainerRef.current.scrollTop;
+                    const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - bufferItems);
+                    const visibleRowCount = Math.ceil(tableContainerRef.current.clientHeight / rowHeight);
+                    const endIndex = Math.min(
+                        filteredItems.length - 1,
+                        startIndex + visibleRowCount + 2 * bufferItems
+                    );
+                    
+                    setVisibleRange({ start: startIndex, end: endIndex });
+                    ticking = false;
+                });
+                
+                ticking = true;
+            }
+        };
+
+        if (tableContainerRef.current) {
+            tableContainerRef.current.addEventListener('scroll', handleScroll, { passive: true });
+            // Initial calculation
+            setTimeout(handleScroll, 100);
+            
+            return () => {
+                if (tableContainerRef.current) {
+                    tableContainerRef.current.removeEventListener('scroll', handleScroll);
+                }
+            };
+        }
+    }, [filteredItems.length, rowHeight, bufferItems]);
+
+    // Ultra-smooth scroll to row with optimized animation
+    const smoothScrollTo = useCallback((targetPosition, duration = 250) => {
+        if (!tableContainerRef.current) return;
+        
+        const startPosition = tableContainerRef.current.scrollTop;
+        const distance = targetPosition - startPosition;
+        
+        // If distance is small, scroll instantly for better responsiveness
+        if (Math.abs(distance) < 50) {
+            tableContainerRef.current.scrollTop = targetPosition;
+            isScrolling.current = false;
+            return;
+        }
+        
+        const startTime = performance.now();
+        isScrolling.current = true;
+
+        const animateScroll = (currentTime) => {
+            const elapsed = currentTime - startTime;
+            const progress = Math.min(elapsed / duration, 1);
+            
+            // Optimized easing function for buttery smooth animation
+            const ease = (t) => {
+                return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+            };
+            
+            tableContainerRef.current.scrollTop = startPosition + distance * ease(progress);
+            
+            if (progress < 1) {
+                scrollAnimationRef.current = requestAnimationFrame(animateScroll);
+            } else {
+                isScrolling.current = false;
+                // Update visible range after scroll completes
+                const scrollTop = tableContainerRef.current.scrollTop;
+                const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - bufferItems);
+                const visibleRowCount = Math.ceil(tableContainerRef.current.clientHeight / rowHeight);
+                const endIndex = Math.min(
+                    filteredItems.length - 1,
+                    startIndex + visibleRowCount + 2 * bufferItems
+                );
+                setVisibleRange({ start: startIndex, end: endIndex });
+            }
+        };
+
+        if (scrollAnimationRef.current) {
+            cancelAnimationFrame(scrollAnimationRef.current);
+        }
+        scrollAnimationRef.current = requestAnimationFrame(animateScroll);
+    }, [rowHeight, bufferItems, filteredItems.length]);
+
+    // Scroll to selected row and center it with optimal performance
+    const scrollToRow = useCallback((index, instant = false) => {
+        if (!tableContainerRef.current || index < 0) return;
+        
+        const containerHeight = tableContainerRef.current.clientHeight;
+        const targetPosition = index * rowHeight - containerHeight / 2 + rowHeight / 2;
+        const maxScroll = Math.max(0, filteredItems.length * rowHeight - containerHeight);
+        const clampedPosition = Math.max(0, Math.min(targetPosition, maxScroll));
+        
+        if (instant) {
+            tableContainerRef.current.scrollTop = clampedPosition;
+            isScrolling.current = false;
+        } else {
+            smoothScrollTo(clampedPosition, 180); // Faster animation for better responsiveness
+        }
+    }, [rowHeight, filteredItems.length, smoothScrollTo]);
+
+    // Optimized keyboard navigation with predictive scrolling
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            // Ignore if user is typing in an input field
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.isContentEditable) {
+                return;
+            }
+
+            // Rate limiting with predictive timing
+            const now = Date.now();
+            if (now - lastInteractionTime.current < 30) return;
+            lastInteractionTime.current = now;
+
+            if (filteredItems.length === 0) return;
+
+            switch (e.key) {
+                case 'ArrowUp':
+                    e.preventDefault();
+                    setSelectedRowIndex(prev => {
+                        const newIndex = Math.max(0, prev - 1);
+                        scrollToRow(newIndex);
+                        return newIndex;
+                    });
+                    break;
+                case 'ArrowDown':
+                    e.preventDefault();
+                    setSelectedRowIndex(prev => {
+                        const newIndex = Math.min(filteredItems.length - 1, prev + 1);
+                        scrollToRow(newIndex);
+                        return newIndex;
+                    });
+                    break;
+                case 'Home':
+                    e.preventDefault();
+                    if (e.ctrlKey) {
+                        setSelectedRowIndex(0);
+                        scrollToRow(0);
+                    } else {
+                        const firstVisible = Math.max(0, visibleRange.start);
+                        setSelectedRowIndex(firstVisible);
+                        scrollToRow(firstVisible);
+                    }
+                    break;
+                case 'End':
+                    e.preventDefault();
+                    if (e.ctrlKey) {
+                        setSelectedRowIndex(filteredItems.length - 1);
+                        scrollToRow(filteredItems.length - 1);
+                    } else {
+                        const lastVisible = Math.min(filteredItems.length - 1, visibleRange.end);
+                        setSelectedRowIndex(lastVisible);
+                        scrollToRow(lastVisible);
+                    }
+                    break;
+                case 'PageUp':
+                    e.preventDefault();
+                    setSelectedRowIndex(prev => {
+                        const pageSize = Math.max(1, Math.floor((visibleRange.end - visibleRange.start) / 2));
+                        const newIndex = Math.max(0, prev - pageSize);
+                        scrollToRow(newIndex);
+                        return newIndex;
+                    });
+                    break;
+                case 'PageDown':
+                    e.preventDefault();
+                    setSelectedRowIndex(prev => {
+                        const pageSize = Math.max(1, Math.floor((visibleRange.end - visibleRange.start) / 2));
+                        const newIndex = Math.min(filteredItems.length - 1, prev + pageSize);
+                        scrollToRow(newIndex);
+                        return newIndex;
+                    });
+                    break;
+                case 'Enter':
+                    e.preventDefault();
+                    if (selectedRowIndex >= 0 && selectedRowIndex < filteredItems.length) {
+                        // navigate(`/retailer/stock/${filteredItems[selectedRowIndex]._id}`);
+                    }
+                    break;
+                case 'Escape':
+                    e.preventDefault();
+                    setSelectedRowIndex(-1);
+                    break;
+                case '/':
+                    if (!e.ctrlKey && !e.metaKey) {
+                        e.preventDefault();
+                        if (searchInputRef.current) {
+                            searchInputRef.current.focus();
+                            searchInputRef.current.select();
+                        }
+                    }
+                    break;
+                case 'f':
+                case 'F':
+                    if (e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
+                        if (searchInputRef.current) {
+                            searchInputRef.current.focus();
+                            searchInputRef.current.select();
+                        }
+                    }
+                    break;
+                default:
+                    if (e.key >= '0' && e.key <= '9' && filteredItems.length > 10) {
+                        e.preventDefault();
+                        const percentage = parseInt(e.key) / 10;
+                        const newIndex = Math.min(filteredItems.length - 1, Math.floor(filteredItems.length * percentage));
+                        setSelectedRowIndex(newIndex);
+                        scrollToRow(newIndex);
+                    }
+                    break;
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [filteredItems.length, selectedRowIndex, navigate, visibleRange, scrollToRow]);
+
+    // Auto-select first row when items load with smooth animation
+    useEffect(() => {
+        if (filteredItems.length > 0 && selectedRowIndex === -1) {
+            setSelectedRowIndex(0);
+            // Use RAF for smoother initial scroll
+            requestAnimationFrame(() => {
+                scrollToRow(0, true);
+            });
+        }
+    }, [filteredItems, selectedRowIndex, scrollToRow]);
+
+    // Optimized sorting with web worker
+    const sortItems = useCallback((key) => {
+        let direction = 'ascending';
+        if (sortConfig.key === key && sortConfig.direction === 'ascending') {
+            direction = 'descending';
+        }
+
+        setSortConfig({ key, direction });
+
+        if (sortWorkerRef.current) {
+            const numericFields = ['stock', 'openingStock', 'totalQtyIn', 'totalQtyOut',
+                'minStock', 'maxStock', 'avgPuPrice', 'avgPrice',
+                'totalStockValuePurchase', 'totalStockValueSales'];
+            
+            sortWorkerRef.current.postMessage({
+                items: filteredItems,
+                key,
+                direction,
+                numericFields
+            });
+        } else {
+            // Fallback to main thread sorting if Web Workers aren't supported
+            Promise.resolve().then(() => {
+                const sortedItems = [...filteredItems].sort((a, b) => {
+                    const numericFields = ['stock', 'openingStock', 'totalQtyIn', 'totalQtyOut',
+                        'minStock', 'maxStock', 'avgPuPrice', 'avgPrice',
+                        'totalStockValuePurchase', 'totalStockValueSales'];
+                    
+                    if (numericFields.includes(key)) {
+                        const aValue = a[key] || 0;
+                        const bValue = b[key] || 0;
+
+                        return direction === 'ascending' ? aValue - bValue : bValue - aValue;
+                    }
+
+                    const aValue = (a[key] || '').toString().toLowerCase();
+                    const bValue = (b[key] || '').toString().toLowerCase();
+
+                    return direction === 'ascending' 
+                        ? aValue.localeCompare(bValue) 
+                        : bValue.localeCompare(aValue);
+                });
+
+                setFilteredItems(sortedItems);
+            });
+        }
+    }, [filteredItems, sortConfig]);
+
+    // Debounced search filter with optimized timing
+    useEffect(() => {
+        const timeoutId = setTimeout(() => {
+            if (searchQuery) {
+                const query = searchQuery.toLowerCase();
+                // Use efficient filtering for large datasets
+                const filtered = allItems.filter(item =>
+                    item.name.toLowerCase().includes(query) ||
+                    (item.code && item.code.toLowerCase().includes(query))
+                );
+                setFilteredItems(filtered);
+            } else {
+                setFilteredItems(allItems);
+            }
+        }, 150); // Reduced debounce time for better responsiveness
+
+        return () => clearTimeout(timeoutId);
+    }, [searchQuery, allItems]);
+
+    // Virtualized items for current view with memoization
+    const visibleItems = useMemo(() => {
+        return filteredItems.slice(visibleRange.start, visibleRange.end + 1);
+    }, [filteredItems, visibleRange.start, visibleRange.end]);
+
+    // Calculate totals for ALL filtered items with efficient reduction
+    const allFilteredTotals = useMemo(() => {
+        return filteredItems.reduce((acc, item) => {
+            acc.totalStock += item.stock || 0;
+            acc.totalOpeningStock += item.openingStock || 0;
+            acc.totalQtyIn += item.totalQtyIn || 0;
+            acc.totalQtyOut += item.totalQtyOut || 0;
+
+            if (displayOptions.showPurchaseValue) {
+                acc.totalPurchaseValue += item.totalStockValuePurchase || 0;
+            }
+
+            if (displayOptions.showSalesValue) {
+                acc.totalSalesValue += item.totalStockValueSales || 0;
+            }
+
+            return acc;
+        }, {
+            totalStock: 0,
+            totalOpeningStock: 0,
+            totalQtyIn: 0,
+            totalQtyOut: 0,
+            totalPurchaseValue: 0,
+            totalSalesValue: 0
+        });
+    }, [filteredItems, displayOptions]);
+
+    // Optimized currency formatting
+    const formatCurrency = useCallback((num) => {
+        const number = typeof num === 'string' ? parseFloat(num.replace(/,/g, '')) : Number(num) || 0;
+        return number.toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    }, []);
+
+    // Print function
+    const printStockStatus = useCallback(async (printAll = false) => {
+        let itemsToPrint = printAll ? filteredItems : visibleItems;
+        let totalsToUse = allFilteredTotals;
+
+        if (itemsToPrint.length === 0) return;
+
+        const printWindow = window.open('', '_blank');
+        const printDate = new Date().toLocaleDateString();
+        const fiscalYear = company.fiscalYear?.name || 'N/A';
+
+        const printContent = `
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Stock Status Report</title>
+                <style>
+                    @page { 
+                        size: A4 landscape; 
+                        margin: 10mm; 
+                    }
+                    body { 
+                        font-family: Arial, sans-serif; 
+                        font-size: 10px; 
+                        margin: 0; 
+                        padding: 5mm; 
+                    }
+                    .print-header { 
+                        text-align: center; 
+                        margin-bottom: 15px; 
+                    }
+                    .report-title {
+                        text-align: center;
+                        text-decoration: underline;
+                        margin-bottom: 10px;
+                    }
+                    table { 
+                        width: 100%; 
+                        border-collapse: collapse; 
+                        page-break-inside: auto;
+                        font-size: 12px 
+                    }
+                    th, td { 
+                        border: 1px solid #000; 
+                        padding: 4px; 
+                        text-align: left; 
+                    }
+                    th { 
+                        background-color: #f2f2f2; 
+                    }
+                    .text-end { 
+                        text-align: right; 
+                    }
+                    .nowrap { 
+                        white-space: nowrap; 
+                    }
+                    .print-footer {
+                        margin-top: 10px;
+                        font-size: 9px;
+                        text-align: right;
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="print-header">
+                    <h1>${company.company?.currentCompanyName || 'Company Name'}</h1>
+                    <p>
+                        ${company.company?.address || ''}-${company.company?.ward || ''}, ${company.company?.city || ''},
+                        TPIN: ${company.company?.pan || ''}<br>
+                        <h2 class="report-title">Stock Status Report</h2>
+                    </p>
+                    <hr>
+                </div>
+                
+                <div style="display: flex; justify-content: space-between; margin-bottom: 15px;">
+                    <div>
+                        <strong>As on:</strong> ${printDate} |
+                        <strong>F.Y:</strong> ${fiscalYear}
+                    </div>
+                    <div>
+                        <strong>Report:</strong> ${printAll ? 'All Items' : 'Current View'} |
+                        <strong>Total Items:</strong> ${itemsToPrint.length}
+                        ${searchQuery ? `<br><strong>Search Filter:</strong> "${searchQuery}"` : ''}
+                    </div>
+                    <div>
+                        <strong>Printed:</strong> ${new Date().toLocaleString()}
+                    </div>
+                </div>
+                
+                <table>
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Item Name</th>
+                            <th>Category</th>
+                            <th>Unit</th>
+                            <th class="text-end">Total Stock</th>
+                            <th class="text-end">Op. Stock</th>
+                            <th class="text-end">Qty. In</th>
+                            <th class="text-end">Qty. Out</th>
+                            <th class="text-end">Min Stock</th>
+                            <th class="text-end">Max Stock</th>
+                            <th class="text-end">C.P</th>
+                            <th class="text-end">S.P</th>
+                            ${displayOptions.showPurchaseValue ? '<th class="text-end">St.Val (C.P)</th>' : ''}
+                            ${displayOptions.showSalesValue ? '<th class="text-end">St.Val (S.P)</th>' : ''}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${itemsToPrint.map((item, index) => `
+                            <tr>
+                                <td>${index + 1}</td>
+                                <td>${item.name}${item.code ? ` (${item.code})` : ''}</td>
+                                <td>${item.category || '-'}</td>
+                                <td>${item.unit || '-'}</td>
+                                <td class="text-end">${formatCurrency(item.stock)}</td>
+                                <td class="text-end">${formatCurrency(item.openingStock)}</td>
+                                <td class="text-end">${formatCurrency(item.totalQtyIn)}</td>
+                                <td class="text-end">${formatCurrency(item.totalQtyOut)}</td>
+                                <td class="text-end">${item.minStock || '-'}</td>
+                                <td class="text-end">${item.maxStock || '-'}</td>
+                                <td class="text-end">${formatCurrency(item.avgPuPrice)}</td>
+                                <td class="text-end">${formatCurrency(item.avgPrice)}</td>
+                                ${displayOptions.showPurchaseValue ? `<td class="text-end">${formatCurrency(item.totalStockValuePurchase)}</td>` : ''}
+                                ${displayOptions.showSalesValue ? `<td class="text-end">${formatCurrency(item.totalStockValueSales)}</td>` : ''}
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                    <tfoot>
+                        <tr style="font-weight:bold;">
+                            <td colspan="4">Totals</td>
+                            <td class="text-end">${formatCurrency(totalsToUse.totalStock)}</td>
+                            <td class="text-end">${formatCurrency(totalsToUse.totalOpeningStock)}</td>
+                            <td class="text-end">${formatCurrency(totalsToUse.totalQtyIn)}</td>
+                            <td class="text-end">${formatCurrency(totalsToUse.totalQtyOut)}</td>
+                            <td colspan="2"></td>
+                            <td></td>
+                            <td></td>
+                            ${displayOptions.showPurchaseValue ? `<td class="text-end">${formatCurrency(totalsToUse.totalPurchaseValue)}</td>` : ''}
+                            ${displayOptions.showSalesValue ? `<td class="text-end">${formatCurrency(totalsToUse.totalSalesValue)}</td>` : ''}
+                        </tr>
+                    </tfoot>
+                </table>
+                
+                <div class="print-footer">
+                    Printed from ${company.company?.name || 'Company Name'} | Page 1 of 1
+                </div>
+                
+                <script>
+                    window.onload = function() {
+                        window.print();
+                        window.onafterprint = function() {
+                            window.close();
+                        };
+                    }
+                </script>
+            </body>
+            </html>
+        `;
+
+        printWindow.document.write(printContent);
+        printWindow.document.close();
+    }, [filteredItems, visibleItems, allFilteredTotals, company, displayOptions, formatCurrency, searchQuery]);
+
+    const handleKeyDown = (e, nextFieldId) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (nextFieldId) {
+                const element = document.getElementById(nextFieldId);
+                if (element) {
+                    element.focus();
+                    if (element.tagName === 'INPUT') {
+                        element.select();
+                    }
+                }
+            }
+        }
+    };
+
+    const handleRowClick = useCallback((index) => {
+        setSelectedRowIndex(index);
+        scrollToRow(index);
+    }, [scrollToRow]);
+
+    const handleCheckboxChange = useCallback((e) => {
+        const { name, checked } = e.target;
+        setDisplayOptions(prev => ({
+            ...prev,
+            [name]: checked
+        }));
+    }, []);
+
+    if (loading.initial) return <Loader />;
+
+    const columnCount = 12 + (displayOptions.showPurchaseValue ? 1 : 0) + (displayOptions.showSalesValue ? 1 : 0);
+
+    const getSortIndicator = (key) => {
+        if (sortConfig.key === key) {
+            return sortConfig.direction === 'ascending' ? '↑' : '↓';
+        }
+        return '';
+    };
+
+    return (
+        <div className="container-fluid" tabIndex={0} onKeyDown={(e) => e.key === '/' && e.preventDefault()}>
+            <Header />
+            <div className="card shadow">
+                <div className="card-header bg-white py-2">
+                    <h5 className="mb-0 text-center text-primary">
+                        <i className="fas fa-boxes me-2"></i>Stock Status
+                    </h5>
+                </div>
+
+                <div className="card-body p-3">
+                    {/* Search and Filter Section */}
+                    <div className="row mb-3 g-2">
+                        <div className="col-md-8">
+                            <div className="row g-2">
+                                <div className="col-md-6">
+                                    <div className="input-group input-group-sm">
+                                        <span className="input-group-text py-1">
+                                            <i className="fas fa-search small"></i>
+                                        </span>
+                                        <input
+                                            type="text"
+                                            className="form-control form-control-sm"
+                                            ref={searchInputRef}
+                                            placeholder="Search by item name or code..."
+                                            value={searchQuery}
+                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            autoComplete="off"
+                                            onKeyDown={(e) => handleKeyDown(e, 'showPurchaseValue')}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="col-md-6">
+                                    <div className="d-flex align-items-center h-100 gap-2">
+                                        <div className="form-check form-switch form-check-sm">
+                                            <input
+                                                className="form-check-input"
+                                                type="checkbox"
+                                                role="switch"
+                                                id="showPurchaseValue"
+                                                checked={displayOptions.showPurchaseValue}
+                                                onChange={handleCheckboxChange}
+                                                name="showPurchaseValue"
+                                            />
+                                            <label className="form-check-label small" htmlFor="showPurchaseValue">
+                                                Show CP Value
+                                            </label>
+                                        </div>
+                                        <div className="form-check form-switch form-check-sm">
+                                            <input
+                                                className="form-check-input"
+                                                type="checkbox"
+                                                role="switch"
+                                                id="showSalesValue"
+                                                checked={displayOptions.showSalesValue}
+                                                onChange={handleCheckboxChange}
+                                                name="showSalesValue"
+                                            />
+                                            <label className="form-check-label small" htmlFor="showSalesValue">
+                                                Show SP Value
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Action Buttons and Display Options */}
+                        <div className="col-md-4">
+                            <div className="d-flex justify-content-end gap-1 align-items-center">
+                                <button
+                                    className="btn btn-outline-primary btn-sm"
+                                    onClick={() => printStockStatus(false)}
+                                    disabled={filteredItems.length === 0}
+                                >
+                                    <i className="fas fa-print me-1 small"></i>Print View
+                                </button>
+                                <button
+                                    className="btn btn-primary btn-sm"
+                                    onClick={() => printStockStatus(true)}
+                                    disabled={filteredItems.length === 0}
+                                >
+                                    <i className="fas fa-print me-1 small"></i>Print All
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {error && (
+                        <div className="alert alert-danger text-center py-1 mb-2 small">
+                            <i className="fas fa-exclamation-circle me-1"></i>
+                            {error}
+                            <button
+                                type="button"
+                                className="btn-close btn-sm ms-2"
+                                onClick={() => setError(null)}
+                                aria-label="Close"
+                            ></button>
+                        </div>
+                    )}
+
+                    {/* Virtualized Table Container */}
+                    <div 
+                        className="table-responsive compact-table"
+                        ref={tableContainerRef}
+                        style={{ height: '60vh', overflow: 'auto' }}
+                    >
+                        <table className="table table-hover mb-0">
+                            <thead className="table-light" style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+                                <tr>
+                                    <th width="30px" className="small">#</th>
+                                    <th
+                                        className="small sortable"
+                                        onClick={() => sortItems('name')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Item Name {getSortIndicator('name')}
+                                    </th>
+                                    <th
+                                        className="small sortable"
+                                        onClick={() => sortItems('category')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Category {getSortIndicator('category')}
+                                    </th>
+                                    <th
+                                        className="small sortable"
+                                        onClick={() => sortItems('unit')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Unit {getSortIndicator('unit')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('stock')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Stock {getSortIndicator('stock')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('openingStock')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Op. Stock {getSortIndicator('openingStock')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('totalQtyIn')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Qty. In {getSortIndicator('totalQtyIn')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('totalQtyOut')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Qty. Out {getSortIndicator('totalQtyOut')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('minStock')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Min {getSortIndicator('minStock')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('maxStock')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        Max {getSortIndicator('maxStock')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('avgPuPrice')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        C.P {getSortIndicator('avgPuPrice')}
+                                    </th>
+                                    <th
+                                        className="text-end small sortable"
+                                        onClick={() => sortItems('avgPrice')}
+                                        style={{ cursor: 'pointer' }}
+                                    >
+                                        S.P {getSortIndicator('avgPrice')}
+                                    </th>
+                                    {displayOptions.showPurchaseValue && (
+                                        <th
+                                            className="text-end small sortable"
+                                            onClick={() => sortItems('totalStockValuePurchase')}
+                                            style={{ cursor: 'pointer' }}
+                                        >
+                                            Val (CP) {getSortIndicator('totalStockValuePurchase')}
+                                        </th>
+                                    )}
+                                    {displayOptions.showSalesValue && (
+                                        <th
+                                            className="text-end small sortable"
+                                            onClick={() => sortItems('totalStockValueSales')}
+                                            style={{ cursor: 'pointer' }}
+                                        >
+                                            Val (SP) {getSortIndicator('totalStockValueSales')}
+                                        </th>
+                                    )}
+                                </tr>
+                            </thead>
+
+                            <tbody ref={tableBodyRef}>
+                                {/* Top spacer for virtualization */}
+                                {visibleRange.start > 0 && (
+                                    <tr style={{ height: visibleRange.start * rowHeight }}>
+                                        <td colSpan={columnCount}></td>
+                                    </tr>
+                                )}
+
+                                {visibleItems.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={columnCount} className="text-center py-3 small">
+                                            <i className="fas fa-info-circle me-1"></i>
+                                            {searchQuery ? 'No items match your search criteria' : 'No stock items found in your inventory'}
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    visibleItems.map((item, index) => {
+                                        const absoluteIndex = visibleRange.start + index;
+                                        return (
+                                            <tr 
+                                                key={item._id || index} 
+                                                className={`compact-row ${selectedRowIndex === absoluteIndex ? 'highlighted-row' : ''}`}
+                                                onClick={() => handleRowClick(absoluteIndex)}
+                                                style={{ cursor: 'pointer', height: rowHeight }}
+                                            >
+                                                <td className="small">{absoluteIndex + 1}</td>
+                                                <td className="small">
+                                                    <div className="d-flex align-items-center">
+                                                        {item.stock <= (item.minStock || 0) ? (
+                                                            <span className="badge bg-danger me-1 small">LOW</span>
+                                                        ) : item.stock >= (item.maxStock || Infinity) ? (
+                                                            <span className="badge bg-warning me-1 small">HIGH</span>
+                                                        ) : null}
+                                                        <span className="text-truncate" style={{ maxWidth: '150px' }}>
+                                                            {item.name}
+                                                            {item.code && <small className="text-muted ms-1">({item.code})</small>}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                                <td className="small">{item.category || '-'}</td>
+                                                <td className="small">{item.unit || '-'}</td>
+                                                <td className="text-end small">{formatCurrency(item.stock)}</td>
+                                                <td className="text-end small">{formatCurrency(item.openingStock)}</td>
+                                                <td className="text-end small">{formatCurrency(item.totalQtyIn)}</td>
+                                                <td className="text-end small">{formatCurrency(item.totalQtyOut)}</td>
+                                                <td className="text-end small">{item.minStock || '-'}</td>
+                                                <td className="text-end small">{item.maxStock || '-'}</td>
+                                                <td className="text-end small">{formatCurrency(item.avgPuPrice)}</td>
+                                                <td className="text-end small">{formatCurrency(item.avgPrice)}</td>
+                                                {displayOptions.showPurchaseValue && (
+                                                    <td className="text-end fw-bold small">{formatCurrency(item.totalStockValuePurchase)}</td>
+                                                )}
+                                                {displayOptions.showSalesValue && (
+                                                    <td className="text-end fw-bold small">{formatCurrency(item.totalStockValueSales)}</td>
+                                                )}
+                                            </tr>
+                                        );
+                                    })
+                                )}
+
+                                {/* Bottom spacer for virtualization */}
+                                {visibleRange.end < filteredItems.length - 1 && (
+                                    <tr style={{ height: (filteredItems.length - visibleRange.end - 1) * rowHeight }}>
+                                        <td colSpan={columnCount}></td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    {/* Totals row - fixed at bottom - Showing ALL items total */}
+                    <div className="sticky-bottom bg-light border-top py-2">
+                        <div className="row small fw-bold">
+                            <div className="col-2">Totals:</div>
+                            <div className="col-1 text-end">{formatCurrency(allFilteredTotals.totalStock)}</div>
+                            <div className="col-1 text-end">{formatCurrency(allFilteredTotals.totalOpeningStock)}</div>
+                            <div className="col-1 text-end">{formatCurrency(allFilteredTotals.totalQtyIn)}</div>
+                            <div className="col-1 text-end">{formatCurrency(allFilteredTotals.totalQtyOut)}</div>
+                            <div className="col-2"></div>
+                            <div className="col-1"></div>
+                            <div className="col-1"></div>
+                            {displayOptions.showPurchaseValue && (
+                                <div className="col-1 text-end">{formatCurrency(allFilteredTotals.totalPurchaseValue)}</div>
+                            )}
+                            {displayOptions.showSalesValue && (
+                                <div className="col-1 text-end">{formatCurrency(allFilteredTotals.totalSalesValue)}</div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <style>
+                {`
+                    .compact-table .table {
+                        margin-bottom: 0;
+                        font-size: 0.8rem;
+                    }
+                    
+                    .compact-table th,
+                    .compact-table td {
+                        padding: 4px 6px;
+                    }
+                    
+                    .compact-row td {
+                        padding: 4px 6px !important;
+                        vertical-align: middle;
+                    }
+                    
+                    .badge {
+                        font-size: 0.65rem;
+                        padding: 2px 4px;
+                    }
+                    
+                    .form-check-label.small {
+                        font-size: 0.8rem;
+                    }
+                    
+                    .input-group-sm {
+                        height: 30px;
+                    }
+                    
+                    .btn-sm {
+                        padding: 0.25rem 0.5rem;
+                        font-size: 0.75rem;
+                    }
+                    
+                    .sortable:hover {
+                        background-color: #f8f9fa;
+                    }
+                    
+                    .highlighted-row {
+                        background-color: #e3f2fd !important;
+                        box-shadow: inset 0 0 0 2px #2196f3;
+                        transition: all 0.2s ease;
+                    }
+                    
+                    .compact-row:hover {
+                        background-color: #f5f5f5;
+                    }
+                    
+                    .sticky-bottom {
+                        position: sticky;
+                        bottom: 0;
+                        z-index: 2;
+                    }
+                    
+                    /* Optimize rendering performance */
+                    .table-responsive {
+                        transform: translateZ(0);
+                        will-change: transform;
+                    }
+                    
+                    .compact-row {
+                        will-change: transform, background-color;
+                    }
+                `}
+            </style>
+        </div>
+    );
+};
+
+export default StockStatus;

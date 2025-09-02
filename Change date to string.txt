@@ -1,0 +1,43 @@
+db.purchasebills.updateMany(
+  {},
+  [
+    {
+      $set: {
+        invoiceDateNepali: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }
+      }
+    },
+    { $unset: "date" }
+  ]
+)
+
+==================================================================================================================
+
+db.purchasebills.updateMany(
+  {},
+  [
+    {
+      $set: {
+        transactionDateNepali: { $dateToString: { format: "%Y-%m-%d", date: "$transactionDate" } }
+      }
+    },
+    { $unset: "transactionDate" }
+  ]
+)
+
+=================================================================================================================
+
+Safe Strategy (recommended)
+
+Instead of overwriting date, do this:
+
+db.purchasebills.updateMany(
+  {},
+  [
+    {
+      $set: {
+        nepaliDate: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }
+      }
+    }
+  ]
+)
+
