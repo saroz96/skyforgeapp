@@ -95,6 +95,12 @@ import JournalVoucherPrint from './components/retailer/journal/Print';
 import EditJournalVoucher from './components/retailer/journal/EditJournal';
 import JournalVoucherNumberForm from './components/retailer/journal/VoucherNumber';
 import VoucherConfiguration from './components/retailer/settings/VoucherConfiguration';
+import EditPurcRtn from './components/retailer/purchaseReturn/EditPurcRtn';
+import NetworkStatus from './components/NetworkStatus';
+import PurchaseReturnVoucherNumber from './components/retailer/purchaseReturn/VoucherNumber';
+import InvoiceWiseProfitLossReport from './components/retailer/InvoiceProfitLossReport';
+import DailyProfit from './components/retailer/dailyProfitAnalysis/DailyProfit';
+import DailyProfitResult from './components/retailer/dailyProfitAnalysis/DailyProfitResult';
 
 function AppContent() {
   const { currentUser } = useAuth();
@@ -105,7 +111,9 @@ function AppContent() {
   }, [showLoading, hideLoading]);
 
   return (
+
     <Router>
+      <NetworkStatus pingUrl="/api/ping" pingInterval={10000} />
       <BackgroundWrapper>
         <PageNotRefreshProvider>
           <Routes>
@@ -395,6 +403,22 @@ function AppContent() {
               element={
                 <ProtectedRoute>
                   <AddPurcRtn />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/retailer/purchase-return/finds"
+              element={
+                <ProtectedRoute>
+                  <PurchaseReturnVoucherNumber />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/retailer/purchase-return/edit/:id"
+              element={
+                <ProtectedRoute>
+                  <EditPurcRtn />
                 </ProtectedRoute>
               }
             />
@@ -764,6 +788,34 @@ function AppContent() {
               }
             />
             {/**======================================================*/}
+
+            {/**===================== Invoice Wise Profit Loss & Daily Profit Analysis================ */}
+            <Route
+              path="/retailer/invoicewise/profitloss"
+              element={
+                <ProtectedRoute>
+                  <InvoiceWiseProfitLossReport />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/retailer/daily-profit/sales-analysis"
+              element={
+                <ProtectedRoute>
+                  <DailyProfit />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/retailer/daily-profit/sales-analysis/results"
+              element={
+                <ProtectedRoute>
+                  <DailyProfitResult />
+                </ProtectedRoute>
+              }
+            />
+            {/**======================================================*/}
+
 
             <Route path="/unauthorized" element={<Unauthorized />} />
             <Route path="*" element={<Navigate to="/" replace />} />

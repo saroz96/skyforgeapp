@@ -10,6 +10,7 @@ import Badge from 'react-bootstrap/Badge';
 import Spinner from 'react-bootstrap/Spinner';
 import Header from '../retailer/Header';
 import NotificationToast from '../NotificationToast';
+import ProductModal from './dashboard/modals/ProductModal';
 
 const Accounts = () => {
     const navigate = useNavigate();
@@ -25,6 +26,7 @@ const Accounts = () => {
         theme: 'light',
         isAdminOrSupervisor: false
     });
+    const [showProductModal, setShowProductModal] = useState(false);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [currentAccount, setCurrentAccount] = useState(null);
@@ -69,6 +71,11 @@ const Accounts = () => {
         try {
             setLoading(true);
             const response = await api.get('/api/retailer/companies');
+
+            if (response.data.redirectTo) {
+                navigate(response.data.redirectTo);
+                return;
+            }
 
             if (response.data.success) {
                 setData({
@@ -184,23 +191,6 @@ const Accounts = () => {
         }
     };
 
-    // const handleFormChange = (e) => {
-    //     const { name, value } = e.target;
-
-    //     if (name.includes('openingBalance')) {
-    //         const field = name.split('.')[1];
-    //         setFormData(prev => ({
-    //             ...prev,
-    //             openingBalance: {
-    //                 ...prev.openingBalance,
-    //                 [field]: field === 'amount' ? parseFloat(value) || 0 : value
-    //             }
-    //         }));
-    //     } else {
-    //         setFormData(prev => ({ ...prev, [name]: value }));
-    //     }
-    // };
-
     const handleFormChange = (e) => {
         const { name, value } = e.target;
 
@@ -294,19 +284,6 @@ const Accounts = () => {
     };
 
     // Handle keyboard shortcuts
-    // useEffect(() => {
-    //     const handleKeyDown = (e) => {
-    //         if (e.altKey && e.key.toLowerCase() === 's') {
-    //             e.preventDefault();
-    //             setShowSaveConfirmModal(true);
-    //         }
-    //     };
-
-    //     document.addEventListener('keydown', handleKeyDown);
-    //     return () => document.removeEventListener('keydown', handleKeyDown);
-    // }, []);
-
-    // Handle keyboard shortcuts
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (e.altKey && e.key.toLowerCase() === 's') {
@@ -327,6 +304,19 @@ const Accounts = () => {
         return () => document.removeEventListener('keydown', handleKeyDown);
     }, []);
 
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     return (
         <div className="container-fluid">
@@ -529,6 +519,11 @@ const Accounts = () => {
                             <h1 className="text-center" style={{ textDecoration: 'underline' }}>Existing Accounts</h1>
 
                             <div className="row mb-3">
+                                <div className="col-2">
+                                    <Button variant="primary" onClick={() => navigate(-1)}>
+                                        <FiArrowLeft /> Back
+                                    </Button>
+                                </div>
                                 <div className="col-1">
                                     <Button variant="primary" onClick={printAccounts}>
                                         <FiPrinter />
@@ -640,6 +635,11 @@ const Accounts = () => {
                     </Button>
                 </Modal.Footer>
             </Modal>
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
         </div>
     );
 };

@@ -10,6 +10,7 @@ import NotificationToast from '../../NotificationToast';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const AddSalesQuotation = () => {
     const { salesQuotationDraftSave, setSalesQuotationDraftSave, clearSalesQuotationDraft } = usePageNotRefreshContext();
@@ -31,6 +32,7 @@ const AddSalesQuotation = () => {
         transactionDateNepali: '',
         nepaliDate: ''
     });
+    const [showProductModal, setShowProductModal] = useState(false);
     const [formData, setFormData] = useState(salesQuotationDraftSave?.formData || {
         accountId: '',
         accountName: '',
@@ -62,7 +64,7 @@ const AddSalesQuotation = () => {
     const [filteredItems, setFilteredItems] = useState([]);
     const itemDropdownRef = useRef(null);
     const [company, setCompany] = useState({
-        dateFormat: 'english',
+        dateFormat: 'nepali',
         vatEnabled: true,
         fiscalYear: {}
     });
@@ -88,6 +90,20 @@ const AddSalesQuotation = () => {
             });
         }
     }, [formData, items, accounts, setSalesQuotationDraftSave]);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     useEffect(() => {
         const fetchInitialData = async () => {
@@ -1883,6 +1899,11 @@ const AddSalesQuotation = () => {
                     </div>
                 )
             }
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
 
             <NotificationToast
                 show={notification.show}

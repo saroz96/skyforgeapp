@@ -824,6 +824,866 @@ router.post('/purchase-return', isLoggedIn, ensureAuthenticated, ensureCompanySe
     }
 });
 
+router.get('/purchase-return/finds', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        try {
+            const companyId = req.session.currentCompany;
+            const today = new Date();
+            const nepaliDate = new NepaliDate(today).format('YYYY-MM-DD');
+            const company = await Company.findById(companyId).select('renewalDate fiscalYear dateFormat').populate('fiscalYear');
+            const companyDateFormat = company ? company.dateFormat : 'english';
+
+            // Check if fiscal year is already in the session or available in the company
+            let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+            let currentFiscalYear = null;
+
+            if (fiscalYear) {
+                currentFiscalYear = await FiscalYear.findById(fiscalYear);
+            }
+
+            // If no fiscal year is found in session or currentCompany, use company's fiscal year
+            if (!currentFiscalYear && company.fiscalYear) {
+                currentFiscalYear = company.fiscalYear;
+
+                // Set the fiscal year in the session for future requests
+                req.session.currentFiscalYear = {
+                    id: currentFiscalYear._id.toString(),
+                    startDate: currentFiscalYear.startDate,
+                    endDate: currentFiscalYear.endDate,
+                    name: currentFiscalYear.name,
+                    dateFormat: currentFiscalYear.dateFormat,
+                    isActive: currentFiscalYear.isActive
+                };
+
+                fiscalYear = req.session.currentFiscalYear.id;
+            }
+
+            if (!fiscalYear) {
+                return res.status(400).json({ error: 'No fiscal year found in session or company.' });
+            }
+
+            // Fetch the latest saved bill number (without modifying it)
+            const latestBill = await PurchaseReturns.findOne({
+                company: companyId,
+                fiscalYear: fiscalYear
+            })
+                .sort({ date: -1, billNumber: -1 }) // Sort by date descending, then billNumber descending
+                .select('billNumber date')
+                .lean();
+            console.log('Latest bill query result:', latestBill);
+
+            // Return JSON response instead of rendering
+            return res.json({
+                success: true,
+                data: {
+                    company: company,
+                    billNumber: latestBill?.billNumber || '',
+                    currentFiscalYear: currentFiscalYear,
+                    companyDateFormat: companyDateFormat,
+                    currentCompanyName: req.session.currentCompanyName,
+                    date: new Date().toISOString().split('T')[0],
+                    title: '',
+                    body: '',
+                    user: req.user,
+                    theme: req.user.preferences?.theme || 'light',
+                    isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
+                }
+            });
+        } catch (error) {
+            console.error('Error in /purchase-return/finds:', error);
+            return res.status(500).json({ error: 'Internal server error' });
+        }
+    } else {
+        return res.status(400).json({ error: 'Invalid trade type' });
+    }
+});
+
+router.get('/purchase-return/edit/billNumber', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        try {
+            const { billNumber } = req.query;
+            const companyId = req.session.currentCompany;
+            const today = new Date();
+            const nepaliDate = new NepaliDate(today).format('YYYY-MM-DD');
+            const company = await Company.findById(companyId).select('renewalDate fiscalYear dateFormat vatEnabled').populate('fiscalYear');
+            const companyDateFormat = company ? company.dateFormat : 'english';
+
+            // Check if fiscal year is already in the session or available in the company
+            let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+            let currentFiscalYear = null;
+
+            if (fiscalYear) {
+                currentFiscalYear = await FiscalYear.findById(fiscalYear);
+            }
+
+            if (!currentFiscalYear && company.fiscalYear) {
+                currentFiscalYear = company.fiscalYear;
+                req.session.currentFiscalYear = {
+                    id: currentFiscalYear._id.toString(),
+                    startDate: currentFiscalYear.startDate,
+                    endDate: currentFiscalYear.endDate,
+                    name: currentFiscalYear.name,
+                    dateFormat: currentFiscalYear.dateFormat,
+                    isActive: currentFiscalYear.isActive
+                };
+                fiscalYear = req.session.currentFiscalYear.id;
+            }
+
+            if (!fiscalYear) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'No fiscal year found in session or company.'
+                });
+            }
+
+            // Find the purchase return document by billNumber
+            const purchaseReturn = await PurchaseReturns.findOne({
+                billNumber: billNumber,
+                company: companyId,
+                fiscalYear: fiscalYear
+            }).populate({
+                path: 'items.item',
+                select: 'name hscode uniqueNumber vatStatus unit price category',
+                populate: [
+                    {
+                        path: 'unit',
+                        select: 'name _id'
+                    },
+                    {
+                        path: 'category',
+                        select: 'name _id'
+                    }
+                ]
+            })
+                .populate({
+                    path: 'items.unit',
+                    select: 'name _id'
+                })
+                .populate({
+                    path: 'account',
+                    select: 'name address pan _id uniqueNumber'
+                })
+                .populate({
+                    path: 'company',
+                    select: 'name address pan vatNumber'
+                })
+                .populate({
+                    path: 'user',
+                    select: 'name email'
+                })
+                .populate({
+                    path: 'fiscalYear',
+                    select: 'name startDate endDate'
+                })
+                .lean()
+                .exec();
+
+            if (!purchaseReturn) {
+                return res.status(404).json({
+                    success: false,
+                    error: 'Purchase return voucher not found'
+                });
+            }
+
+            // Fetch only the required company groups: Cash in Hand, Sundry Debtors, Sundry Creditors
+            const relevantGroups = await CompanyGroup.find({
+                name: { $in: ['Cash in Hand', 'Sundry Debtors', 'Sundry Creditors'] }
+            }).exec();
+
+            // Convert relevant group IDs to an array of ObjectIds
+            const relevantGroupIds = relevantGroups.map(group => group._id);
+
+            // Fetch accounts that belong only to the specified groups
+            const accounts = await Account.find({
+                company: companyId,
+                fiscalYear: fiscalYear,
+                isActive: true,
+                companyGroups: { $in: relevantGroupIds }
+            }).exec();
+
+            res.json({
+                success: true,
+                data: {
+                    company: {
+                        _id: company._id,
+                        renewalDate: company.renewalDate,
+                        dateFormat: company.dateFormat,
+                        fiscalYear: company.fiscalYear,
+                        vatEnabled: company.vatEnabled
+                    },
+                    purchaseReturn,
+                    currentFiscalYear: {
+                        _id: currentFiscalYear._id,
+                        startDate: currentFiscalYear.startDate,
+                        endDate: currentFiscalYear.endDate,
+                        name: currentFiscalYear.name,
+                        dateFormat: currentFiscalYear.dateFormat,
+                        isActive: currentFiscalYear.isActive
+                    },
+                    accounts,
+                    items: purchaseReturn.items,
+                    nepaliDate,
+                    companyDateFormat,
+                    currentCompanyName: req.session.currentCompanyName,
+                    date: new Date().toISOString().split('T')[0],
+                    user: {
+                        _id: req.user._id,
+                        name: req.user.name,
+                        email: req.user.email,
+                        isAdmin: req.user.isAdmin,
+                        role: req.user.role,
+                        preferences: req.user.preferences
+                    },
+                    isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
+                }
+            });
+        } catch (error) {
+            console.error('Error fetching data for purchase return form:', error);
+            res.status(500).json({
+                success: false,
+                message: 'Internal server error',
+                error: error.message
+            });
+        }
+    } else {
+        res.status(403).json({
+            success: false,
+            error: 'Access denied for this trade type'
+        });
+    }
+});
+
+
+// GET route to render the edit page for a purchase return
+router.get('/purchase-return/edit/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        try {
+            const { id: billId } = req.params;
+            const companyId = req.session.currentCompany;
+
+            // Check if fiscal year is already in the session or available in the company
+            let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+            let currentFiscalYear = null;
+
+            if (fiscalYear) {
+                currentFiscalYear = await FiscalYear.findById(fiscalYear);
+            }
+
+            const company = await Company.findById(companyId)
+                .select('renewalDate fiscalYear dateFormat vatEnabled')
+                .populate('fiscalYear');
+
+            if (!currentFiscalYear && company.fiscalYear) {
+                currentFiscalYear = company.fiscalYear;
+                req.session.currentFiscalYear = {
+                    id: currentFiscalYear._id.toString(),
+                    startDate: currentFiscalYear.startDate,
+                    endDate: currentFiscalYear.endDate,
+                    name: currentFiscalYear.name,
+                    dateFormat: currentFiscalYear.dateFormat,
+                    isActive: currentFiscalYear.isActive
+                };
+                fiscalYear = req.session.currentFiscalYear.id;
+            }
+
+            if (!fiscalYear) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'No fiscal year found in session or company.'
+                });
+            }
+
+            if (!company) {
+                return res.status(404).json({
+                    success: false,
+                    error: 'Company not found'
+                });
+            }
+
+            const companyDateFormat = company.dateFormat || 'english';
+            if (!currentFiscalYear) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Fiscal year not found'
+                });
+            }
+
+            // Find the purchase return by ID and populate relevant data
+            const purchaseReturn = await PurchaseReturn.findOne({
+                _id: billId,
+                company: companyId,
+                fiscalYear: fiscalYear
+            })
+                .populate({
+                    path: 'items.item',
+                    select: 'name hscode uniqueNumber vatStatus unit PuPrice quantity bonus batchNumber expiryDate stockEntries category',
+                    populate: [
+                        {
+                            path: 'unit',
+                            select: 'name _id'
+                        },
+                        {
+                            path: 'category',
+                            select: 'name _id'
+                        }
+                    ]
+                })
+                .populate({
+                    path: 'items.unit',
+                    select: 'name _id'
+                })
+                .populate({
+                    path: 'account',
+                    select: 'name address pan _id'
+                })
+                .lean()
+                .exec();
+
+            if (!purchaseReturn || purchaseReturn.company.toString() !== companyId) {
+                return res.status(404).json({
+                    success: false,
+                    error: 'Purchase return not found or does not belong to the selected company'
+                });
+            }
+
+            // Process purchase return items to include additional item details
+            const processedItems = purchaseReturn.items.map(item => {
+                const itemData = item.item || {};
+
+                // Calculate stock and latest puPrice
+                const totalStock = itemData.stockEntries?.reduce((sum, entry) => {
+                    return sum + (entry.quantity || 0);
+                }, 0) || 0;
+
+                // Sort stock entries by date to get the latest one
+                const sortedStockEntries = itemData.stockEntries
+                    ? [...itemData.stockEntries].sort((a, b) => new Date(b.date) - new Date(a.date))
+                    : [];
+
+                const latestStockEntry = sortedStockEntries[0] || {};
+                const latestPuPrice = latestStockEntry.puPrice || itemData.PuPrice || 0;
+
+                const unit = item.unit || (itemData.unit ? {
+                    _id: itemData.unit._id,
+                    name: itemData.unit.name
+                } : null);
+
+                return {
+                    ...item,
+                    // Item details from the Item model
+                    name: itemData.name || '',
+                    hscode: itemData.hscode || '',
+                    uniqueNumber: itemData.uniqueNumber || '',
+                    vatStatus: itemData.vatStatus || 'vatable',
+                    category: itemData.category || null,
+                    stock: totalStock,
+                    latestPuPrice: Math.round(latestPuPrice * 100) / 100,
+                    // Unit details (either from direct unit reference or item's unit)
+                    unit: unit,
+                    // Other fields from the purchase return item
+                    puPrice: item.puPrice,
+                    quantity: item.quantity,
+                    batchNumber: item.batchNumber,
+                    expiryDate: item.expiryDate?.toISOString().split('T')[0] || '',
+                    amount: (item.quantity * item.puPrice).toFixed(2),
+                    uniqueUuId: item.uniqueUuId || '',
+                    // Include the original item reference ID
+                    item: item.item ? item.item._id : null
+                };
+            });
+
+            // Fetch all items for the company (for dropdown) with stock and latest price
+            const allItems = await Item.find({ company: companyId, status: 'active' })
+                .populate([
+                    { path: 'unit', select: 'name _id' },
+                    { path: 'category', select: 'name _id' },
+                    { path: 'stockEntries', select: 'quantity puPrice date' }
+                ])
+                .select('name hscode uniqueNumber vatStatus unit puPrice quantity stockEntries category')
+                .lean();
+
+            // Process all items to include stock and latest price
+            const processedAllItems = allItems.map(item => {
+                const totalStock = item.stockEntries.reduce((sum, entry) => {
+                    return sum + (entry.quantity || 0);
+                }, 0);
+
+                // Sort stock entries by date to get the latest one
+                const sortedStockEntries = [...item.stockEntries].sort((a, b) => {
+                    return new Date(b.date) - new Date(a.date);
+                });
+
+                const latestStockEntry = sortedStockEntries[0] || {};
+                const latestPuPrice = latestStockEntry.puPrice || item.puPrice || 0;
+
+                return {
+                    ...item,
+                    stock: totalStock,
+                    latestPuPrice: Math.round(latestPuPrice * 100) / 100,
+                    category: item.category || null
+                };
+            }).sort((a, b) => a.name.localeCompare(b.name));
+
+            // Fetch only the required company groups: Sundry Creditors (for purchase returns)
+            const relevantGroups = await CompanyGroup.find({
+                name: { $in: ['Sundry Debtors', 'Sundry Creditors'] }
+            }).exec();
+
+            // Convert relevant group IDs to an array of ObjectIds
+            const relevantGroupIds = relevantGroups.map(group => group._id);
+
+            // Fetch accounts for the company (only Sundry Creditors for purchase returns)
+            const accounts = await Account.find({
+                company: companyId,
+                isActive: true,
+                $or: [
+                    { originalFiscalYear: fiscalYear }, // Created here
+                    {
+                        fiscalYear: fiscalYear,
+                        originalFiscalYear: { $lt: fiscalYear } // Migrated from older FYs
+                    }
+                ],
+                companyGroups: { $in: relevantGroupIds }
+            });
+
+            // Prepare response data
+            const responseData = {
+                success: true,
+                data: {
+                    company: {
+                        _id: company._id,
+                        vatEnabled: company.vatEnabled,
+                        dateFormat: companyDateFormat,
+                        name: req.session.currentCompanyName,
+                        fiscalYear: currentFiscalYear
+                    },
+                    purchaseReturn: {
+                        ...purchaseReturn,
+                        items: processedItems,
+                        billDate: purchaseReturn.date,
+                        transactionDate: purchaseReturn.transactionDate
+                    },
+                    items: processedAllItems,
+                    accounts: accounts.map(account => ({
+                        _id: account._id,
+                        name: account.name,
+                        address: account.address,
+                        pan: account.pan,
+                        uniqueNumber: account.uniqueNumber
+                    })),
+                    user: {
+                        isAdmin: req.user.isAdmin,
+                        role: req.user.role,
+                        preferences: {
+                            theme: req.user.preferences?.theme || 'light'
+                        }
+                    }
+                }
+            };
+
+            res.json(responseData);
+        } catch (error) {
+            console.error("Error fetching purchase return for edit:", error);
+            res.status(500).json({
+                success: false,
+                error: 'Error fetching purchase return for edit',
+                details: error.message
+            });
+        }
+    }
+});
+
+router.put('/purchase-return/edit/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        const session = await mongoose.startSession();
+        session.startTransaction();
+        const billId = req.params.id;
+        
+        try {
+            const {
+                accountId,
+                items,
+                vatPercentage,
+                transactionDateRoman,
+                transactionDateNepali,
+                billDate,
+                nepaliDate,
+                isVatExempt,
+                discountPercentage,
+                paymentMode,
+                partyBillNumber,
+                roundOffAmount: manualRoundOffAmount,
+                subTotal,
+                taxableAmount,
+                nonTaxableAmount,
+                vatAmount,
+                totalAmount
+            } = req.body;
+
+            const companyId = req.session.currentCompany;
+            const currentFiscalYear = req.session.currentFiscalYear.id;
+            const userId = req.user._id;
+
+            if (!companyId) {
+                await session.abortTransaction();
+                session.endSession();
+                return res.status(400).json({
+                    success: false,
+                    error: 'Company ID is required'
+                });
+            }
+
+            // Fetch the existing purchase return
+            const existingBill = await PurchaseReturn.findOne({ _id: billId, company: companyId }).session(session);
+            if (!existingBill) {
+                await session.abortTransaction();
+                session.endSession();
+                return res.status(404).json({
+                    success: false,
+                    error: 'Purchase return not found'
+                });
+            }
+
+            const account = await Account.findById(accountId).session(session);
+            if (!account) {
+                await session.abortTransaction();
+                session.endSession();
+                return res.status(404).json({
+                    success: false,
+                    error: 'Account not found'
+                });
+            }
+
+            // Step 1: Restore stock for all existing items (complete reversal)
+            for (const existingItem of existingBill.items) {
+                const product = await Item.findById(existingItem.item).session(session);
+                if (!product) {
+                    console.warn(`Product with ID ${existingItem.item} not found`);
+                    continue;
+                }
+
+                // Find or create the batch entry
+                let batchEntry = product.stockEntries.find(entry =>
+                    entry.batchNumber === existingItem.batchNumber &&
+                    entry.uniqueUuId === existingItem.uniqueUuId
+                );
+
+                if (batchEntry) {
+                    batchEntry.quantity += existingItem.quantity;
+                } else {
+                    // If batch doesn't exist, create a new one (this handles missing batches)
+                    batchEntry = {
+                        batchNumber: existingItem.batchNumber,
+                        uniqueUuId: existingItem.uniqueUuId || require('uuid').v4(),
+                        quantity: existingItem.quantity,
+                        date: existingItem.date || new Date(),
+                        puPrice: existingItem.puPrice || 0
+                    };
+                    product.stockEntries.push(batchEntry);
+                }
+
+                // Update the total stock count
+                product.stock += existingItem.quantity;
+                await product.save({ session });
+            }
+
+            // Delete all associated transactions
+            await Transaction.deleteMany({ purchaseReturnBillId: billId }).session(session);
+
+            // Calculate amounts
+            const isVatExemptBool = isVatExempt === 'true' || isVatExempt === true;
+            const isVatAll = isVatExempt === 'all';
+            const discount = parseFloat(discountPercentage) || 0;
+
+            let totalTaxableAmount = 0;
+            let totalNonTaxableAmount = 0;
+
+            for (const item of items) {
+                const product = await Item.findById(item.item).session(session);
+                if (!product) {
+                    throw new Error(`Product with ID ${item.item} not found`);
+                }
+
+                const itemTotal = parseFloat(item.puPrice) * parseFloat(item.quantity);
+                
+                if (product.vatStatus === 'vatable') {
+                    totalTaxableAmount += itemTotal;
+                } else {
+                    totalNonTaxableAmount += itemTotal;
+                }
+            }
+
+            const discountForTaxable = (totalTaxableAmount * discount) / 100;
+            const discountForNonTaxable = (totalNonTaxableAmount * discount) / 100;
+
+            const finalTaxableAmount = totalTaxableAmount - discountForTaxable;
+            const finalNonTaxableAmount = totalNonTaxableAmount - discountForNonTaxable;
+
+            let calculatedVatAmount = 0;
+            if (!isVatExemptBool || isVatAll) {
+                calculatedVatAmount = (finalTaxableAmount * vatPercentage) / 100;
+            }
+
+            const finalVatAmount = parseFloat(vatAmount) || calculatedVatAmount;
+            let finalTotalAmount = finalTaxableAmount + finalNonTaxableAmount + finalVatAmount;
+
+            // Round off handling
+            let roundOffAmount = 0;
+            const settings = await Settings.findOne({ company: companyId, userId }).session(session);
+
+            if (settings?.roundOffPurchaseReturn) {
+                finalTotalAmount = Math.round(finalTotalAmount);
+                roundOffAmount = finalTotalAmount - (finalTaxableAmount + finalNonTaxableAmount + finalVatAmount);
+            } else if (manualRoundOffAmount && !settings?.roundOffPurchaseReturn) {
+                roundOffAmount = parseFloat(manualRoundOffAmount);
+                finalTotalAmount += roundOffAmount;
+            }
+
+            // Update existing bill
+            existingBill.account = accountId;
+            existingBill.partyBillNumber = partyBillNumber;
+            existingBill.isVatExempt = isVatExemptBool;
+            existingBill.vatPercentage = isVatExemptBool ? 0 : vatPercentage;
+            existingBill.subTotal = totalTaxableAmount + totalNonTaxableAmount;
+            existingBill.discountPercentage = discount;
+            existingBill.discountAmount = discountForTaxable + discountForNonTaxable;
+            existingBill.nonVatPurchaseReturn = finalNonTaxableAmount;
+            existingBill.taxableAmount = finalTaxableAmount;
+            existingBill.vatAmount = finalVatAmount;
+            existingBill.totalAmount = finalTotalAmount;
+            existingBill.roundOffAmount = roundOffAmount;
+            existingBill.isVatAll = isVatAll;
+            existingBill.paymentMode = paymentMode;
+            existingBill.date = nepaliDate || new Date(billDate);
+            existingBill.transactionDate = transactionDateNepali || new Date(transactionDateRoman);
+
+            // Process items and reduce stock
+            const billItems = [];
+            
+            for (const item of items) {
+                const product = await Item.findById(item.item).session(session);
+                if (!product) {
+                    throw new Error(`Product with ID ${item.item} not found`);
+                }
+
+                const itemTotal = parseFloat(item.puPrice) * parseFloat(item.quantity);
+                const itemDiscountPercentage = discount;
+                const itemDiscountAmount = (itemTotal * discount) / 100;
+
+                // Find or create batch entry (similar to credit sales approach)
+                let batchEntry = product.stockEntries.find(entry =>
+                    entry.batchNumber === item.batchNumber &&
+                    entry.uniqueUuId === item.uniqueUuId
+                );
+
+                if (!batchEntry) {
+                    // Create new batch if it doesn't exist (handles missing batches)
+                    batchEntry = {
+                        batchNumber: item.batchNumber,
+                        uniqueUuId: item.uniqueUuId || require('uuid').v4(),
+                        quantity: 0,
+                        date: new Date(),
+                        puPrice: item.puPrice || 0
+                    };
+                    product.stockEntries.push(batchEntry);
+                }
+
+                // Reduce stock
+                if (batchEntry.quantity < item.quantity) {
+                    throw new Error(`Not enough stock for item: ${product.name}. Available: ${batchEntry.quantity}, Required: ${item.quantity}`);
+                }
+
+                batchEntry.quantity -= item.quantity;
+                product.stock -= item.quantity;
+
+                await product.save({ session });
+
+                billItems.push({
+                    item: product._id,
+                    quantity: item.quantity,
+                    puPrice: item.puPrice,
+                    unit: item.unit,
+                    batchNumber: item.batchNumber,
+                    expiryDate: item.expiryDate,
+                    vatStatus: product.vatStatus,
+                    fiscalYear: currentFiscalYear,
+                    uniqueUuId: item.uniqueUuId,
+                });
+            }
+
+            existingBill.items = billItems;
+            await existingBill.save({ session });
+
+            // Create transactions
+            // 1. Party account transaction
+            const partyTransaction = new Transaction({
+                account: accountId,
+                billNumber: existingBill.billNumber,
+                partyBillNumber: existingBill.partyBillNumber,
+                type: 'PrRt',
+                purchaseReturnBillId: existingBill._id,
+                purchaseSalesReturnType: 'Purchase Return',
+                isType: 'PrRt',
+                debit: finalTotalAmount,
+                credit: 0,
+                paymentMode: paymentMode,
+                balance: 0,
+                date: nepaliDate ? nepaliDate : new Date(billDate),
+                company: companyId,
+                user: userId,
+                fiscalYear: currentFiscalYear,
+            });
+            await partyTransaction.save({ session });
+
+            // 2. Purchase account transaction
+            const purchaseRtnAmount = finalTaxableAmount + finalNonTaxableAmount;
+            if (purchaseRtnAmount > 0) {
+                const purchaseRtnAccount = await Account.findOne({ name: 'Purchase', company: companyId }).session(session);
+                if (purchaseRtnAccount) {
+                    const purchaseRtnTransaction = new Transaction({
+                        account: purchaseRtnAccount._id,
+                        billNumber: existingBill.billNumber,
+                        partyBillNumber: existingBill.partyBillNumber,
+                        type: 'PrRt',
+                        purchaseReturnBillId: existingBill._id,
+                        purchaseSalesReturnType: account.name,
+                        debit: 0,
+                        credit: purchaseRtnAmount,
+                        paymentMode: paymentMode,
+                        balance: 0,
+                        date: nepaliDate ? nepaliDate : new Date(billDate),
+                        company: companyId,
+                        user: userId,
+                        fiscalYear: currentFiscalYear
+                    });
+                    await purchaseRtnTransaction.save({ session });
+                }
+            }
+
+            // 3. VAT transaction
+            if (finalVatAmount > 0) {
+                const vatAccount = await Account.findOne({ name: 'VAT', company: companyId }).session(session);
+                if (vatAccount) {
+                    const vatTransaction = new Transaction({
+                        account: vatAccount._id,
+                        billNumber: existingBill.billNumber,
+                        partyBillNumber: existingBill.partyBillNumber,
+                        isType: 'VAT',
+                        type: 'PrRt',
+                        purchaseReturnBillId: existingBill._id,
+                        purchaseSalesReturnType: account.name,
+                        debit: 0,
+                        credit: finalVatAmount,
+                        paymentMode: paymentMode,
+                        balance: 0,
+                        date: nepaliDate ? nepaliDate : new Date(billDate),
+                        company: companyId,
+                        user: userId,
+                        fiscalYear: currentFiscalYear
+                    });
+                    await vatTransaction.save({ session });
+                }
+            }
+
+            // 4. Round-off transactions
+            if (roundOffAmount > 0) {
+                const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
+                if (roundOffAccount) {
+                    const roundOffTransaction = new Transaction({
+                        account: roundOffAccount._id,
+                        billNumber: existingBill.billNumber,
+                        partyBillNumber: existingBill.partyBillNumber,
+                        isType: 'RoundOff',
+                        type: 'PrRt',
+                        purchaseReturnBillId: existingBill._id,
+                        purchaseSalesReturnType: account.name,
+                        debit: roundOffAmount,
+                        credit: 0,
+                        paymentMode: paymentMode,
+                        balance: 0,
+                        date: nepaliDate ? nepaliDate : new Date(billDate),
+                        company: companyId,
+                        user: userId,
+                        fiscalYear: currentFiscalYear
+                    });
+                    await roundOffTransaction.save({ session });
+                }
+            }
+
+            if (roundOffAmount < 0) {
+                const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
+                if (roundOffAccount) {
+                    const roundOffTransaction = new Transaction({
+                        account: roundOffAccount._id,
+                        billNumber: existingBill.billNumber,
+                        partyBillNumber: existingBill.partyBillNumber,
+                        isType: 'RoundOff',
+                        type: 'PrRt',
+                        purchaseReturnBillId: existingBill._id,
+                        purchaseSalesReturnType: account.name,
+                        debit: 0,
+                        credit: Math.abs(roundOffAmount),
+                        paymentMode: paymentMode,
+                        balance: 0,
+                        date: nepaliDate ? nepaliDate : new Date(billDate),
+                        company: companyId,
+                        user: userId,
+                        fiscalYear: currentFiscalYear
+                    });
+                    await roundOffTransaction.save({ session });
+                }
+            }
+
+            // 5. Cash transaction if payment mode is cash
+            if (paymentMode === 'cash') {
+                const cashAccount = await Account.findOne({ name: 'Cash in Hand', company: companyId }).session(session);
+                if (cashAccount) {
+                    const cashTransaction = new Transaction({
+                        account: cashAccount._id,
+                        billNumber: existingBill.billNumber,
+                        partyBillNumber: existingBill.partyBillNumber,
+                        isType: 'PrRt',
+                        type: 'PrRt',
+                        purchaseReturnBillId: existingBill._id,
+                        purchaseSalesReturnType: 'Purchase Return',
+                        debit: finalTotalAmount,
+                        credit: 0,
+                        paymentMode: paymentMode,
+                        balance: 0,
+                        date: nepaliDate ? nepaliDate : new Date(billDate),
+                        company: companyId,
+                        user: userId,
+                        fiscalYear: currentFiscalYear,
+                    });
+                    await cashTransaction.save({ session });
+                }
+            }
+
+            await session.commitTransaction();
+            session.endSession();
+
+            return res.status(200).json({
+                success: true,
+                message: 'Purchase return updated successfully',
+                data: {
+                    billId: existingBill._id,
+                    billNumber: existingBill.billNumber,
+                    print: req.query.print === 'true'
+                }
+            });
+
+        } catch (error) {
+            console.error('Error updating purchase return:', error);
+            await session.abortTransaction();
+            session.endSession();
+            return res.status(500).json({
+                success: false,
+                error: 'An error occurred while processing your request',
+                details: error.message
+            });
+        }
+    }
+});
 
 router.get('/purchase-return/:id/print', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
     if (req.tradeType === 'retailer') {

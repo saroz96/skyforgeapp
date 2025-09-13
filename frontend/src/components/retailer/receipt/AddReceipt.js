@@ -5,6 +5,7 @@ import axios from 'axios';
 import NepaliDate from 'nepali-date-converter';
 import NotificationToast from '../../NotificationToast';
 import Header from '../Header';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const AddReceipt = () => {
     const navigate = useNavigate();
@@ -34,18 +35,22 @@ const AddReceipt = () => {
         message: '',
         type: 'success'
     });
+    const [selectedAccountId, setSelectedAccountId] = useState('');
+
+    const [selectedAccountIndex, setSelectedAccountIndex] = useState(0);
 
     const [accounts, setAccounts] = useState([]);
     const [cashAccounts, setCashAccounts] = useState([]);
     const [bankAccounts, setBankAccounts] = useState([]);
     const [nextBillNumber, setNextBillNumber] = useState('');
-    const [companyDateFormat, setCompanyDateFormat] = useState('english');
+    const [companyDateFormat, setCompanyDateFormat] = useState('nepali');
     const [showBankDetails, setShowBankDetails] = useState(false);
     const [error, setError] = useState(null);
     const [showAccountModal, setShowAccountModal] = useState(false);
     const [filteredAccounts, setFilteredAccounts] = useState([]);
     const accountSearchRef = useRef(null);
     const accountListRef = useRef(null);
+    const searchRef = useRef(null);
 
     const api = axios.create({
         baseURL: process.env.REACT_APP_API_BASE_URL,
@@ -227,6 +232,7 @@ const AddReceipt = () => {
             accountId: account._id,
             accountName: `${account.uniqueNumber || ''} ${account.name}`.trim(),
         }));
+        setSelectedAccountId(account._id);
         setShowAccountModal(false);
         document.getElementById('credit')?.focus();
     };
@@ -663,6 +669,19 @@ const AddReceipt = () => {
                                 </div>
                             </div>
 
+                            {formData.accountId && (
+                                <span className="input-group-text bg-light">
+                                    <AccountBalanceDisplay
+                                        accountId={formData.accountId}
+                                        api={api}
+                                        newTransactionAmount={parseFloat(formData.credit) || 0}
+                                        compact={true}
+                                        transactionType="receipt" // Add this prop
+                                        dateFormat={companyDateFormat}
+                                    />
+                                </span>
+                            )}
+                            <br />
                             <div className="d-flex justify-content-between">
                                 <div className="col">
                                     <input
@@ -730,6 +749,7 @@ const AddReceipt = () => {
                                     className="form-control form-control-sm"
                                     placeholder="Search Account"
                                     autoFocus
+                                    autoComplete='off'
                                     onChange={handleAccountSearch}
                                     onKeyDown={(e) => {
                                         if (e.key === 'ArrowDown') {

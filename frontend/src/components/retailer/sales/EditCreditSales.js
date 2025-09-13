@@ -7,14 +7,25 @@ import NotificationToast from '../../NotificationToast';
 // import '../../../stylesheet/retailer/sales/EditCreditSales.css';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const EditCreditSales = () => {
     // const { id: billId } = useParams();
     const { id } = useParams();
-
     const navigate = useNavigate();
+    const [transactionSettings, setTransactionSettings] = useState({
+        displayTransactions: false,
+        displayTransactionsForPurchase: false,
+        displayTransactionsForSalesReturn: false,
+        displayTransactionsForPurchaseReturn: false
+    });
+    const [showProductModal, setShowProductModal] = useState(false);
+    const continueButtonRef = useRef(null);
     const transactionDateRef = useRef(null);
+    const [transactionCache, setTransactionCache] = useState(new Map());
+    const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
+    const [loadingItems, setLoadingItems] = useState(new Set());
     const [isSaving, setIsSaving] = useState(false);
     const currentNepaliDate = new NepaliDate().format('YYYY-MM-DD');
     const [notification, setNotification] = useState({
@@ -155,6 +166,46 @@ const EditCreditSales = () => {
     }, [items, formData]);
 
     useEffect(() => {
+        const fetchTransactionSettings = async () => {
+            try {
+                const response = await api.get('/api/retailer/get-display-sales-transactions');
+                if (response.data.success) {
+                    setTransactionSettings(response.data.data);
+                }
+            } catch (error) {
+                console.error('Error fetching transaction settings:', error);
+            }
+        };
+        fetchTransactionSettings();
+    }, []);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
+
+    // Add this useEffect to handle modal focus
+    useEffect(() => {
+        if (showTransactionModal && continueButtonRef.current) {
+            // Small timeout to ensure modal is fully rendered
+            const timer = setTimeout(() => {
+                continueButtonRef.current.focus();
+            }, 100);
+
+            return () => clearTimeout(timer);
+        }
+    }, [showTransactionModal]);
+
+    useEffect(() => {
         if (itemSearchRef.current?.value) {
             handleItemSearch({ target: { value: itemSearchRef.current.value } });
         } else {
@@ -234,7 +285,7 @@ const EditCreditSales = () => {
         return `${year}-${month}-${day}`;
     };
 
-    const addItemToBill = (item, batchInfo) => {
+    const addItemToBill = async (item, batchInfo) => {
         const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
 
         if (totalStock === 0) {
@@ -258,7 +309,7 @@ const EditCreditSales = () => {
             expiryDate: batchInfo.expiryDate ? new Date(batchInfo.expiryDate).toISOString().split('T')[0] : '',
             quantity: 0,
             unit: item.unit,
-            price: batchInfo.price || 0,
+            price: Math.round(batchInfo.price * 100) / 100 || 0,
             puPrice: batchInfo.puPrice || 0,
             netPuPrice: batchInfo.netPuPrice || 0,
             amount: 0,
@@ -269,6 +320,51 @@ const EditCreditSales = () => {
         setItems([...items, newItem]);
         setShowItemDropdown(false);
         itemSearchRef.current.value = '';
+
+        // Update the transaction fetching part
+        if (transactionSettings.displayTransactions && formData.accountId) {
+            const cacheKey = `${item._id}-${formData.accountId}`;
+
+            // Check cache first
+            if (transactionCache.has(cacheKey)) {
+                const cachedTransactions = transactionCache.get(cacheKey);
+                if (cachedTransactions.length > 0) {
+                    setTransactions(cachedTransactions);
+                    setShowTransactionModal(true);
+                    return;
+                }
+            }
+
+            try {
+                setIsLoadingTransactions(true);
+
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 second timeout
+
+                const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`, {
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeoutId);
+
+                if (response.data.success) {
+                    // Cache the results
+                    setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+
+                    if (response.data.data.transactions.length > 0) {
+                        setTransactions(response.data.data.transactions);
+                        setShowTransactionModal(true);
+                        return;
+                    }
+                }
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    console.error('Error fetching transactions:', error);
+                }
+            } finally {
+                setIsLoadingTransactions(false);
+            }
+        }
 
         setTimeout(() => {
             const quantityInput = document.getElementById(`quantity-${items.length}`);
@@ -425,13 +521,55 @@ const EditCreditSales = () => {
         });
     };
 
+    // Update the fetch function
     const fetchLastTransactions = async (itemId) => {
+        if (!formData.accountId) {
+            setNotification({
+                show: true,
+                message: 'Please select an account first',
+                type: 'error'
+            });
+            return;
+        }
+
+        setLoadingItems(prev => new Set(prev).add(itemId));
+        setIsLoadingTransactions(true);
+
         try {
-            const response = await api.get(`/api/retailer/transactions/${itemId}/${formData.accountId}/sales`);
-            setTransactions(response.data);
-            setShowTransactionModal(true);
+            const cacheKey = `${itemId}-${formData.accountId}`;
+
+            if (transactionCache.has(cacheKey)) {
+                const cachedTransactions = transactionCache.get(cacheKey);
+                setTransactions(cachedTransactions);
+                setShowTransactionModal(true);
+                return;
+            }
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+            const response = await api.get(`/api/retailer/transactions/${itemId}/${formData.accountId}/Sales`, {
+                signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+
+            if (response.data.success) {
+                setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+                setTransactions(response.data.data.transactions);
+                setShowTransactionModal(true);
+            }
         } catch (error) {
-            console.error('Error fetching transactions:', error);
+            if (error.name !== 'AbortError') {
+                console.error('Error fetching transactions:', error);
+            }
+        } finally {
+            setLoadingItems(prev => {
+                const newSet = new Set(prev);
+                newSet.delete(itemId);
+                return newSet;
+            });
+            setIsLoadingTransactions(false);
         }
     };
 
@@ -532,6 +670,39 @@ const EditCreditSales = () => {
         setShowBatchModal(false);
         setSelectedItemForBatch(null);
     };
+
+    const handleTransactionModalClose = () => {
+        setShowTransactionModal(false);
+
+        // Focus on quantity field of the last added item
+        setTimeout(() => {
+            if (items.length > 0) {
+                const quantityInput = document.getElementById(`quantity-${items.length - 1}`);
+                if (quantityInput) {
+                    quantityInput.focus();
+                    quantityInput.select();
+                }
+            }
+        }, 100);
+    };
+
+    useEffect(() => {
+        const handleGlobalKeyDown = (e) => {
+            if (showTransactionModal) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleTransactionModalClose();
+                }
+            }
+        };
+
+        document.addEventListener('keydown', handleGlobalKeyDown);
+
+        return () => {
+            document.removeEventListener('keydown', handleGlobalKeyDown);
+        };
+    }, [showTransactionModal, handleTransactionModalClose]);
+
 
     return (
         <div className="container-fluid">
@@ -935,7 +1106,7 @@ const EditCreditSales = () => {
                                                     name={`items[${index}][price]`}
                                                     className="form-control item-price"
                                                     id={`price-${index}`}
-                                                    value={item.price}
+                                                    value={Math.round(item.price * 100) / 100}
                                                     onChange={(e) => updateItemField(index, 'price', e.target.value)}
                                                     onFocus={(e) => {
                                                         e.target.select();
@@ -950,13 +1121,29 @@ const EditCreditSales = () => {
                                             </td>
                                             <td className="item-amount">{item.amount}</td>
                                             <td className="align-middle">
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-sm btn-danger"
-                                                    onClick={() => removeItem(index)}
-                                                >
-                                                    <i className="bi bi-trash"></i>
-                                                </button>
+                                                <div className="d-flex gap-2">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-info"
+                                                        onClick={() => fetchLastTransactions(item.item)}
+                                                        title="View last transactions"
+                                                        disabled={isLoadingTransactions}
+                                                    >
+                                                        {isLoadingTransactions ? (
+                                                            <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" style={{ width: "14px", height: "14px" }}></span>
+                                                        ) : (
+                                                            <i className="bi bi-clock-history"></i>
+                                                        )}
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-danger"
+                                                        onClick={() => removeItem(index)}
+                                                    >
+                                                        <i className="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
                                             </td>
                                             <input type="hidden" name={`items[${index}][vatStatus]`} value={item.vatStatus} />
                                             <input type="hidden" name={`items[${index}][puPrice]`} value={item.puPrice} />
@@ -1105,7 +1292,7 @@ const EditCreditSales = () => {
                                                     <div>{item.category?.name || 'No Category'}</div>
                                                     <div>{item.stock || 0}</div>
                                                     <div>{item.unit?.name || ''}</div>
-                                                    <div>Rs.{item.stockEntries?.[0]?.price || 0}</div>
+                                                    <div>Rs.{Math.round(item.stockEntries?.[0]?.price * 100) / 100 || 0}</div>
                                                 </div>
                                             ))
                                         ) : itemSearchRef.current?.value ? (
@@ -1512,62 +1699,119 @@ const EditCreditSales = () => {
 
             {/* Transaction Modal */}
             {showTransactionModal && (
-                <div className="modal fade show" id="transactionModal" tabIndex="-1" style={{ display: 'block' }}>
+                <div className="modal fade show" id="transactionModal" tabIndex="-1" style={{ display: 'block' }} role="dialog" aria-labelledby="transactionModalLabel" aria-modal="true">
                     <div className="modal-dialog modal-xl modal-dialog-centered">
                         <div className="modal-content">
                             <div className="modal-header">
                                 <h5 className="modal-title" id="transactionModalLabel">Last Transactions</h5>
-                                <button type="button" className="close" onClick={() => setShowTransactionModal(false)}>
+                                <button
+                                    type="button"
+                                    className="close"
+                                    onClick={handleTransactionModalClose}
+                                    aria-label="Close"
+                                >
                                     <span aria-hidden="true">&times;</span>
                                 </button>
                             </div>
-                            <div className="modal-body">
-                                <div className="table-responsive">
+                            <div className="modal-body p-0">
+                                <div className="table-responsive" style={{ maxHeight: '400px', overflowY: 'auto' }}>
                                     <table className="table table-sm table-hover mb-0">
                                         <thead>
-                                            <tr className="sticky-top bg-light">
-                                                <th>S.N.</th>
-                                                <th>Date</th>
-                                                <th>Inv. No.</th>
-                                                <th>Type</th>
-                                                <th>A/c Type</th>
-                                                <th>Pay.Mode</th>
-                                                <th>Qty.</th>
-                                                <th>Unit</th>
-                                                <th>Rate</th>
+                                            <tr className="sticky-top bg-light" style={{ top: 0 }}>
+                                                <th style={{ width: '5%' }}>S.N.</th>
+                                                <th style={{ width: '15%' }}>Date</th>
+                                                <th style={{ width: '15%' }}>Inv. No.</th>
+                                                <th style={{ width: '10%' }}>Type</th>
+                                                <th style={{ width: '10%' }}>A/c Type</th>
+                                                <th style={{ width: '10%' }}>Pay.Mode</th>
+                                                <th style={{ width: '10%' }}>Qty.</th>
+                                                <th style={{ width: '10%' }}>Unit</th>
+                                                <th style={{ width: '15%' }}>Rate</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {transactions.map((transaction, index) => (
-                                                <tr
-                                                    key={index}
-                                                    style={{ cursor: 'pointer' }}
-                                                    onClick={() => {
-                                                        navigate(`/bills/${transaction.id._id}/print`);
-                                                    }}
-                                                >
-                                                    <td>{index + 1}</td>
-                                                    <td>{new Date(transaction.date).toLocaleDateString()}</td>
-                                                    <td>{transaction.billNumber}</td>
-                                                    <td>{transaction.type}</td>
-                                                    <td>{transaction.purchaseSalesType}</td>
-                                                    <td>{transaction.paymentMode}</td>
-                                                    <td>{transaction.quantity}</td>
-                                                    <td>{transaction.unit?.name || 'N/A'}</td>
-                                                    <td>Rs.{Math.round(transaction.price * 100) / 100}</td>
+                                            {transactions.length > 0 ? (
+                                                transactions.map((transaction, index) => (
+                                                    <tr
+                                                        key={index}
+                                                        style={{ cursor: 'pointer' }}
+                                                        onClick={() => {
+                                                            if (transaction.billId && transaction.billId._id) {
+                                                                navigate(`/retailer/sales/${transaction.billId._id}/print`);
+                                                            } else if (transaction.purchaseBillId && transaction.purchaseBillId._id) {
+                                                                navigate(`/bills/${transaction.purchaseBillId._id}/print`);
+                                                            }
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                if (transaction.billId && transaction.billId._id) {
+                                                                    navigate(`/bills/${transaction.billId._id}/print`);
+                                                                } else if (transaction.purchaseBillId && transaction.purchaseBillId._id) {
+                                                                    navigate(`/bills/${transaction.purchaseBillId._id}/print`);
+                                                                }
+                                                            } else if (e.key === 'Tab') {
+                                                                e.preventDefault();
+                                                                continueButtonRef.current?.focus();
+                                                            }
+                                                        }}
+                                                        tabIndex={0}
+                                                    >
+                                                        <td>{index + 1}</td>
+                                                        <td>
+                                                            {transaction.date ?
+                                                                new Date(transaction.date).toLocaleDateString() :
+                                                                'N/A'
+                                                            }
+                                                        </td>
+                                                        <td>{transaction.billNumber || 'N/A'}</td>
+                                                        <td>{transaction.type || 'N/A'}</td>
+                                                        <td>{transaction.purchaseSalesType || 'N/A'}</td>
+                                                        <td>{transaction.paymentMode || 'N/A'}</td>
+                                                        <td>{transaction.quantity || 0}</td>
+                                                        <td>{transaction.unit?.name || 'N/A'}</td>
+                                                        <td>Rs.{transaction.price ? Math.round(transaction.price * 100) / 100 : 0}</td>
+                                                    </tr>
+                                                ))
+                                            ) : (
+                                                <tr>
+                                                    <td colSpan="9" className="text-center text-muted py-3">
+                                                        No previous transactions found
+                                                    </td>
                                                 </tr>
-                                            ))}
+                                            )}
                                         </tbody>
                                     </table>
                                 </div>
+
+                                {/* Show row count information */}
+                                {transactions.length > 5 && (
+                                    <div className="text-center small text-muted mt-2">
+                                        Showing {transactions.length} transactions. Scroll to see more.
+                                    </div>
+                                )}
                             </div>
                             <div className="modal-footer">
                                 <button
+                                    ref={continueButtonRef}
                                     type="button"
-                                    className="btn btn-secondary"
-                                    onClick={() => setShowTransactionModal(false)}
+                                    className="btn btn-primary"
+                                    onClick={handleTransactionModalClose}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleTransactionModalClose();
+                                        } else if (e.key === 'Tab' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            // Loop back to first transaction row
+                                            const firstTransactionRow = document.querySelector('tbody tr');
+                                            if (firstTransactionRow) {
+                                                firstTransactionRow.focus();
+                                            }
+                                        }
+                                    }}
                                 >
-                                    Close
+                                    Continue
                                 </button>
                             </div>
                         </div>
@@ -1576,112 +1820,132 @@ const EditCreditSales = () => {
             )}
 
             {showBatchModal && selectedItemForBatch && (
-                <div className="modal fade show" id="batchModal" tabIndex="-1" style={{ display: 'block' }}>
-                    <div className="modal-dialog modal-lg">
-                        <div className="modal-content">
-                            <div className="modal-header py-2">
-                                <h5 className="modal-title mb-0" style={{ fontSize: '1rem' }}>Batch Info: {selectedItemForBatch.name}</h5>
-                                <button type="button" className="close p-0" style={{ fontSize: '1.5rem' }} onClick={() => setShowBatchModal(false)}>
-                                    <span aria-hidden="true">&times;</span>
-                                </button>
-                            </div>
-                            <div className="modal-body p-0" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
-                                {selectedItemForBatch.stockEntries.every(entry => entry.quantity === 0) ? (
-                                    <div className="alert alert-warning py-1 px-2 mb-0" style={{ fontSize: '0.85rem' }}>Out of Stock</div>
-                                ) : (
-                                    <table className="table table-sm mb-0">
-                                        <thead>
-                                            <tr className="small">
-                                                <th className="py-1">Batch</th>
-                                                <th className="py-1">Expiry</th>
-                                                <th className="py-1">Qty</th>
-                                                <th className="py-1">S.P</th>
-                                                <th className="py-1">C.P</th>
-                                                <th className="py-1">%</th>
-                                                <th className="py-1">Mrp</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {selectedItemForBatch.stockEntries
-                                                .filter(entry => entry.quantity > 0)
-                                                .map((entry, index) => (
-                                                    <tr
-                                                        key={index}
-                                                        className={`batch-row small ${index === 0 ? 'bg-primary text-white' : ''}`}
-                                                        style={{ height: '30px', cursor: 'pointer' }}
-                                                        onClick={() => handleBatchRowClick({
-                                                            batchNumber: entry.batchNumber,
-                                                            expiryDate: entry.expiryDate,
-                                                            price: entry.price,
-                                                            puPrice: entry.puPrice,
-                                                            netPuPrice: entry.netPuPrice,
-                                                            uniqueUuId: entry.uniqueUuId
-                                                        })}
-                                                        tabIndex={0}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                handleBatchRowClick({
-                                                                    batchNumber: entry.batchNumber,
-                                                                    expiryDate: entry.expiryDate,
-                                                                    price: entry.price,
-                                                                    puPrice: entry.puPrice,
-                                                                    netPuPrice: entry.netPuPrice,
-                                                                    uniqueUuId: entry.uniqueUuId
-                                                                });
-                                                            } else if (e.key === 'ArrowDown') {
-                                                                e.preventDefault();
-                                                                const nextRow = e.currentTarget.nextElementSibling;
-                                                                if (nextRow) {
-                                                                    e.currentTarget.classList.remove('bg-primary', 'text-white');
-                                                                    nextRow.classList.add('bg-primary', 'text-white');
-                                                                    nextRow.focus();
-                                                                }
-                                                            } else if (e.key === 'ArrowUp') {
-                                                                e.preventDefault();
-                                                                const prevRow = e.currentTarget.previousElementSibling;
-                                                                if (prevRow) {
-                                                                    e.currentTarget.classList.remove('bg-primary', 'text-white');
-                                                                    prevRow.classList.add('bg-primary', 'text-white');
-                                                                    prevRow.focus();
-                                                                } else {
-                                                                    e.currentTarget.focus();
-                                                                }
-                                                            }
-                                                        }}
-                                                        onFocus={(e) => {
-                                                            document.querySelectorAll('.batch-row').forEach(row => {
-                                                                row.classList.remove('bg-primary', 'text-white');
-                                                            });
-                                                            e.currentTarget.classList.add('bg-primary', 'text-white');
-                                                        }}
-                                                        onMouseEnter={(e) => {
-                                                            document.querySelectorAll('.batch-row').forEach(row => {
-                                                                row.classList.remove('bg-primary', 'text-white');
-                                                            });
-                                                            e.currentTarget.classList.add('bg-primary', 'text-white');
-                                                        }}
-                                                    >
-                                                        <td className="py-1">{entry.batchNumber || 'N/A'}</td>
-                                                        <td className="py-1">{formatDateForInput(entry.expiryDate)}</td>
-                                                        <td className="py-1">{entry.quantity}</td>
-                                                        <td className="py-1">{Math.round(entry.price * 100) / 100}</td>
-                                                        <td className="py-1">{Math.round(entry.puPrice * 100) / 100}</td>
-                                                        <td className="py-1">{Math.round(entry.marginPercentage * 100) / 100}</td>
-                                                        <td className="py-1">{Math.round(entry.mrp * 100) / 100}</td>
-                                                    </tr>
-                                                ))
-                                            }
-                                        </tbody>
-                                    </table>
-                                )}
-                            </div>
-                            <div className="modal-footer py-1">
+                <div className="modal fade show" id="batchModal" tabIndex="-1" style={{ display: 'block', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+                    <div className="modal-dialog modal-lg modal-dialog-centered">
+                        <div className="modal-content" style={{ borderRadius: '8px', overflow: 'hidden' }}>
+                            {/* Modal Header */}
+                            <div className="modal-header py-2" style={{ backgroundColor: '#f8f9fa', borderBottom: '1px solid #dee2e6' }}>
+                                <h5 className="modal-title mb-0 mx-auto fw-semibold" style={{ fontSize: '1.1rem' }}>
+                                    <i className="bi bi-box-seam me-2"></i>
+                                    Batch Information: {selectedItemForBatch.name}
+                                </h5>
                                 <button
                                     type="button"
-                                    className="btn btn-secondary btn-sm py-0 px-2"
+                                    className="btn-close position-absolute"
+                                    style={{ right: '1rem', top: '0.75rem' }}
+                                    onClick={() => setShowBatchModal(false)}
+                                    aria-label="Close"
+                                ></button>
+                            </div>
+
+                            {/* Modal Body */}
+                            <div className="modal-body p-0" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+                                {selectedItemForBatch.stockEntries.every(entry => entry.quantity === 0) ? (
+                                    <div className="d-flex justify-content-center align-items-center py-4">
+                                        <div className="alert alert-warning d-flex align-items-center py-2 px-3 mb-0 w-75 text-center">
+                                            <i className="bi bi-exclamation-triangle-fill me-2"></i>
+                                            <span>This item is currently out of stock</span>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="table-responsive">
+                                        <table className="table table-sm table-hover mb-0">
+                                            <thead className="table-light">
+                                                <tr className="text-center">
+                                                    <th className="py-2">Batch No.</th>
+                                                    <th className="py-2">Expiry Date</th>
+                                                    <th className="py-2">Quantity</th>
+                                                    <th className="py-2">S.P</th>
+                                                    <th className="py-2">C.P</th>
+                                                    <th className="py-2">%</th>
+                                                    <th className="py-2">MRP</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {selectedItemForBatch.stockEntries
+                                                    .filter(entry => entry.quantity > 0)
+                                                    .map((entry, index) => (
+                                                        <tr
+                                                            key={index}
+                                                            className={`batch-row text-center ${index === 0 ? 'bg-primary text-white' : ''}`}
+                                                            style={{ height: '42px', cursor: 'pointer' }}
+                                                            onClick={() => handleBatchRowClick({
+                                                                batchNumber: entry.batchNumber,
+                                                                expiryDate: entry.expiryDate,
+                                                                price: entry.price,
+                                                                puPrice: entry.puPrice,
+                                                                netPuPrice: entry.netPuPrice,
+                                                                uniqueUuId: entry.uniqueUuId
+                                                            })}
+                                                            tabIndex={0}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter') {
+                                                                    e.preventDefault();
+                                                                    handleBatchRowClick({
+                                                                        batchNumber: entry.batchNumber,
+                                                                        expiryDate: entry.expiryDate,
+                                                                        price: entry.price,
+                                                                        puPrice: entry.puPrice,
+                                                                        netPuPrice: entry.netPuPrice,
+                                                                        uniqueUuId: entry.uniqueUuId
+                                                                    });
+                                                                } else if (e.key === 'ArrowDown') {
+                                                                    e.preventDefault();
+                                                                    const nextRow = e.currentTarget.nextElementSibling;
+                                                                    if (nextRow) {
+                                                                        e.currentTarget.classList.remove('bg-primary', 'text-white');
+                                                                        nextRow.classList.add('bg-primary', 'text-white');
+                                                                        nextRow.focus();
+                                                                    }
+                                                                } else if (e.key === 'ArrowUp') {
+                                                                    e.preventDefault();
+                                                                    const prevRow = e.currentTarget.previousElementSibling;
+                                                                    if (prevRow) {
+                                                                        e.currentTarget.classList.remove('bg-primary', 'text-white');
+                                                                        prevRow.classList.add('bg-primary', 'text-white');
+                                                                        prevRow.focus();
+                                                                    } else {
+                                                                        e.currentTarget.focus();
+                                                                    }
+                                                                }
+                                                            }}
+                                                            onFocus={(e) => {
+                                                                document.querySelectorAll('.batch-row').forEach(row => {
+                                                                    row.classList.remove('bg-primary', 'text-white');
+                                                                });
+                                                                e.currentTarget.classList.add('bg-primary', 'text-white');
+                                                            }}
+                                                            onMouseEnter={(e) => {
+                                                                document.querySelectorAll('.batch-row').forEach(row => {
+                                                                    row.classList.remove('bg-primary', 'text-white');
+                                                                });
+                                                                e.currentTarget.classList.add('bg-primary', 'text-white');
+                                                            }}
+                                                        >
+                                                            <td className="py-2 align-middle">{entry.batchNumber || 'N/A'}</td>
+                                                            <td className="py-2 align-middle">{formatDateForInput(entry.expiryDate)}</td>
+                                                            <td className="py-2 align-middle fw-semibold">{entry.quantity}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.price * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.puPrice * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.marginPercentage * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.mrp * 100) / 100}</td>
+                                                        </tr>
+                                                    ))
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Modal Footer */}
+                            <div className="modal-footer py-2 justify-content-center" style={{ backgroundColor: '#f8f9fa', borderTop: '1px solid #dee2e6' }}>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm py-1 px-3 d-flex align-items-center"
                                     onClick={() => setShowBatchModal(false)}
                                 >
+                                    <i className="bi bi-x-circle me-1"></i>
                                     Close
                                 </button>
                             </div>
@@ -1689,6 +1953,13 @@ const EditCreditSales = () => {
                     </div>
                 </div>
             )}
+
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
+
             <NotificationToast
                 show={notification.show}
                 message={notification.message}

@@ -8,12 +8,13 @@ import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/noDateIcon.css'
 import Loader from '../../Loader';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const PurchaseReturnList = () => {
     const currentNepaliDate = new NepaliDate().format('YYYY-MM-DD');
     const currentEnglishDate = new Date().toISOString().split('T')[0];
-
     const { draftSave, setDraftSave, clearDraft } = usePageNotRefreshContext();
+    const [showProductModal, setShowProductModal] = useState(false);
 
     const [company, setCompany] = useState({
         dateFormat: 'nepali',
@@ -159,6 +160,20 @@ const PurchaseReturnList = () => {
         // Reset selected row when filters change
         setSelectedRowIndex(0);
     }, [data.bills, searchQuery, paymentModeFilter]);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     // Calculate totals when filtered bills change
     useEffect(() => {
@@ -704,6 +719,11 @@ const PurchaseReturnList = () => {
                     )}
                 </div>
             </div>
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
         </div>
     );
 };

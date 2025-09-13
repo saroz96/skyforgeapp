@@ -61,7 +61,7 @@ const ProductList = React.forwardRef(({ products, currentFocus, onProductSelect 
                 {/* <div className="product-cell" style={{ textAlign: 'left', fontWeight: 'bold', fontSize: '16px' }}>{product.category}</div> */}
                 {/* S.Rate */}
                 <div className="product-cell" style={{ textAlign: 'left', fontWeight: 'bold', fontSize: '16px' }}>
-                    Rs.{baseRate} {product.vatStatus === 'vatable' && <span style={{ color: '#28a745' }}>+ VAT</span>}
+                    Rs.{baseRate} {product.vatStatus === 'vatable'}
                 </div>
                 {/* With Tax */}
                 <div className="product-cell" style={{ textAlign: 'left', fontWeight: 'bold', fontSize: '16px' }}>

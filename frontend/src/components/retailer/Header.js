@@ -430,7 +430,7 @@ const Header = () => {
                         {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Purchase' ||
                           user?.isAdmin || user?.menuPermissions?.get('purchaseRtnModify')) && (
                             <li className="menu-item">
-                              <Link to="/purchase-return/finds">Edit</Link>
+                              <Link to="/retailer/purchase-return/finds">Edit</Link>
                             </li>
                           )}
                         {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Purchase' ||
@@ -708,7 +708,7 @@ const Header = () => {
                         {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Account' ||
                           user?.isAdmin || user?.menuPermissions?.get('invoiceWiseProfitLoss')) && (
                             <li className="menu-item">
-                              <Link to="/retailer/invoice-wise-profit-loss">Invoice Wise Profit & Loss</Link>
+                              <Link to="/retailer/invoicewise/profitloss">Invoice Wise Profit & Loss</Link>
                             </li>
                           )}
                       </ul>

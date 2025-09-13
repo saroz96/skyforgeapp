@@ -298,7 +298,7 @@ const CreateUser = () => {
                             </div>
 
                             <div className="d-flex justify-content-between">
-                                <Link to="/api/auth/admin/users/list" className="btn btn-secondary">
+                                <Link to="/auth/admin/users/list" className="btn btn-secondary">
                                     <FaArrowLeft className="me-2" />
                                     Back to User List
                                 </Link>

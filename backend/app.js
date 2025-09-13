@@ -40,6 +40,8 @@ const ageingReportRoutes = require('./routes/retailer/ageingReport');
 const journalVoucherRoutes = require('./routes/retailer/journalVoucher');
 const settingsRoutes = require('./routes/retailer/settings');
 const transactionRoutes = require('./routes/retailer/transaction');
+const networkStatusRoutes = require('./routes/networkStatus');
+const invoiceWiseProfitLossRoutes = require('./routes/retailer/profitAnalysis');
 
 // Initialize Passport
 initializePassport(passport);
@@ -56,8 +58,8 @@ db.once("open", () => {
 
 // // Middleware
 app.use(cors({
-    origin: 'https://skyforgee.com',
-    // origin: 'http://localhost:3000',
+    // origin: 'https://skyforgee.com',
+    origin: 'http://localhost:3000',
     // origin: 'https://web.skyforgee.com',
     // origin: ['https://skyforgee.com', 'https://skyforgee.com'],//this is for desktop app
     // origin: ['https://web.skyforgee.com', 'https://web.skyforgee.com'],//this is for desktop app
@@ -117,6 +119,7 @@ app.use(express.static(path.join(__dirname, 'frontend/build')));
 // Routes
 app.use('/api/auth', userRoutes);
 app.use('/api', companyRoutes);
+app.use('/api', networkStatusRoutes);
 
 // Retailer routes
 app.use('/api/retailer', itemRoutes);
@@ -141,6 +144,7 @@ app.use('/api/retailer', ageingReportRoutes)
 app.use('/api/retailer', journalVoucherRoutes)
 app.use('/api/retailer', settingsRoutes)
 app.use('/api/retailer', transactionRoutes)
+app.use('/api/retailer', invoiceWiseProfitLossRoutes)
 
 
 

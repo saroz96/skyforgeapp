@@ -12,6 +12,7 @@ import Spinner from 'react-bootstrap/Spinner';
 import Header from '../Header';
 import NotificationToast from '../../NotificationToast';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 
 const Items = () => {
@@ -58,6 +59,8 @@ const Items = () => {
     const [showNotification, setShowNotification] = useState(false);
     const [notificationMessage, setNotificationMessage] = useState('');
     const [notificationType, setNotificationType] = useState(''); // 'success' or 'error'
+    const [showProductModal, setShowProductModal] = useState(false);
+
     // Form state
     const [formData, setFormData] = useState({
         name: '',
@@ -120,6 +123,20 @@ const Items = () => {
             }
         };
         fetchData();
+    }, []);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
     }, []);
 
     // First, define the shallowEqual function at the top level of your component file
@@ -283,14 +300,14 @@ const Items = () => {
                         >
                             {itemName}
                             <Badge
-                            bg={isActive ? 'success' : 'danger'}
-                            className="align-self-start mt-1"
-                            style={{ fontSize: '0.7rem', margin:'4px' }}
-                        >
-                            {item.status || 'N/A'}
-                        </Badge>
+                                bg={isActive ? 'success' : 'danger'}
+                                className="align-self-start mt-1"
+                                style={{ fontSize: '0.7rem', margin: '4px' }}
+                            >
+                                {item.status || 'N/A'}
+                            </Badge>
                         </span>
-                        
+
                     </div>
                 </div>
 
@@ -1494,6 +1511,11 @@ const Items = () => {
                     </Button>
                 </Modal.Footer>
             </Modal>
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
         </div>
     );
 };

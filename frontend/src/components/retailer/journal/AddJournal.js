@@ -36,7 +36,7 @@ const AddJournalVoucher = () => {
 
     const [accounts, setAccounts] = useState([]);
     const [nextBillNumber, setNextBillNumber] = useState('');
-    const [companyDateFormat, setCompanyDateFormat] = useState('english');
+    const [companyDateFormat, setCompanyDateFormat] = useState('nepali');
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState(null);
     const [showAccountModal, setShowAccountModal] = useState(false);

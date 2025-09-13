@@ -908,6 +908,7 @@ const EditReceipt = () => {
                                     className="form-control form-control-sm"
                                     placeholder="Search Account"
                                     autoFocus
+                                    autoComplete='off'
                                     onChange={handleAccountSearch}
                                     onKeyDown={(e) => {
                                         // Handle arrow keys and Enter in search input

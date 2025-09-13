@@ -8,11 +8,12 @@ import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/noDateIcon.css'
 import Loader from '../../Loader';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const SalesReturnList = () => {
     const currentNepaliDate = new NepaliDate().format('YYYY-MM-DD');
     const currentEnglishDate = new Date().toISOString().split('T')[0];
-
+    const [showProductModal, setShowProductModal] = useState(false);
     const { draftSave, setDraftSave, clearDraft } = usePageNotRefreshContext();
 
     const [company, setCompany] = useState({
@@ -37,6 +38,20 @@ const SalesReturnList = () => {
             isAdminOrSupervisor: false
         };
     });
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     // Fetch company and fiscal year info when component mounts
     useEffect(() => {
@@ -701,6 +716,11 @@ const SalesReturnList = () => {
                     )}
                 </div>
             </div>
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
         </div >
     );
 };

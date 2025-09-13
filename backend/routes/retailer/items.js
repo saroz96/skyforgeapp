@@ -707,6 +707,7 @@ router.post('/items/create', ensureAuthenticated, ensureCompanySelected, ensureT
                 quantity: openingStock,
                 price,
                 puPrice,
+                netPuPrice:puPrice,
                 date: new Date(),
                 uniqueUuId: uuidv4(),
                 fiscalYear

@@ -1,16 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
-// import NepaliDate from 'nepali-date';
 import NepaliDate from 'nepali-date-converter';
 import { Modal, Button, Form, Table, InputGroup, FormControl, Badge } from 'react-bootstrap';
 import { BiBox, BiSearch, BiPrinter } from 'react-icons/bi';
-import '../../../stylesheet/retailer/Items/ItemsLedger.css'
 import Header from '../Header';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
+import '../../../stylesheet/retailer/Items/ItemsLedger.css';
 
 const ItemsLedger = () => {
-
     const currentNepaliDate = new NepaliDate().format('YYYY-MM-DD');
     const currentEnglishDate = new Date().toISOString().split('T')[0];
     const { draftSave, setDraftSave, clearDraft } = usePageNotRefreshContext();
@@ -35,6 +33,8 @@ const ItemsLedger = () => {
     const selectedItemRef = useRef(null);
     const fromDateRef = useRef(null);
     const toDateRef = useRef(null);
+    const generateReportButtonRef = useRef(null);
+    const itemInputRef = useRef(null);
 
     const [showItemModal, setShowItemModal] = useState(false);
     const [items, setItems] = useState([]);
@@ -52,6 +52,22 @@ const ItemsLedger = () => {
         baseURL: process.env.REACT_APP_API_BASE_URL,
         withCredentials: true,
     });
+
+    // Handle keyboard navigation between fields
+    const handleKeyDown = (e, currentFieldId) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            const form = e.target.form;
+            const inputs = Array.from(form.querySelectorAll('input, select, button')).filter(
+                el => !el.hidden && !el.disabled && el.offsetParent !== null
+            );
+            const currentIndex = inputs.findIndex(input => input.id === currentFieldId);
+
+            if (currentIndex > -1 && currentIndex < inputs.length - 1) {
+                inputs[currentIndex + 1].focus();
+            }
+        }
+    };
 
     // Fetch company and fiscal year info when component mounts
     useEffect(() => {
@@ -90,6 +106,13 @@ const ItemsLedger = () => {
 
         fetchInitialData();
     }, []);
+
+    // Focus on fromDate after item selection
+    useEffect(() => {
+        if (selectedItem && fromDateRef.current) {
+            fromDateRef.current.focus();
+        }
+    }, [selectedItem]);
 
     // Fetch items for modal
     const fetchItems = async () => {
@@ -207,6 +230,10 @@ const ItemsLedger = () => {
                     handleSelectItem(filteredItems[selectedRowIndex]);
                 }
                 break;
+            case 'Escape':
+                e.preventDefault();
+                setShowItemModal(false);
+                break;
             default:
                 break;
         }
@@ -256,6 +283,19 @@ const ItemsLedger = () => {
                                     value={selectedItem?.name || ''}
                                     onClick={() => setShowItemModal(true)}
                                     readOnly
+                                    ref={itemInputRef}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            // Only open modal if no item is selected yet
+                                            if (!selectedItem) {
+                                                setShowItemModal(true);
+                                            } else {
+                                                // If item is already selected, move to next field
+                                                fromDateRef.current?.focus();
+                                            }
+                                        }
+                                    }}
                                 />
                             </div>
                         </div>
@@ -271,14 +311,17 @@ const ItemsLedger = () => {
                                         type="text"
                                         name="fromDate"
                                         id="fromDate"
-                                        ref={company.dateFormat === 'nepali' ? fromDateRef : null}
+                                        ref={fromDateRef}
                                         className="form-control"
-                                        value={data.fromDate ?
-                                            new Date(data.fromDate).toISOString().split('T')[0] :
-                                            ''}
+                                        value={data.fromDate}
                                         onChange={handleDateChange}
                                         required
                                         autoComplete='off'
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                handleKeyDown(e, 'fromDate');
+                                            }
+                                        }}
                                     />
                                 </div>
                                 <div className="filter-group">
@@ -293,12 +336,28 @@ const ItemsLedger = () => {
                                         onChange={handleDateChange}
                                         required
                                         autoComplete='off'
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                handleKeyDown(e, 'toDate');
+                                            }
+                                        }}
                                     />
                                 </div>
                                 <div className="filter-group">
                                     <label htmlFor=""></label>
                                     <div className="action-buttons">
-                                        <Button variant="primary" type="submit">
+                                        <Button 
+                                            variant="primary" 
+                                            type="submit"
+                                            ref={generateReportButtonRef}
+                                            id="generateReportButton"
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    fetchItemLedger();
+                                                }
+                                            }}
+                                        >
                                             Generate Report
                                         </Button>
                                     </div>
@@ -318,6 +377,11 @@ const ItemsLedger = () => {
                                     placeholder="Search by party name..."
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            handleKeyDown(e, 'searchInput');
+                                        }
+                                    }}
                                 />
                             </InputGroup>
                         </div>
@@ -328,6 +392,11 @@ const ItemsLedger = () => {
                                 id="adjustmentTypeFilter"
                                 value={typeFilter}
                                 onChange={(e) => setTypeFilter(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        handleKeyDown(e, 'adjustmentTypeFilter');
+                                    }
+                                }}
                             >
                                 <option value="">All Transactions</option>
                                 <option value="xcess">Xcess</option>
@@ -349,6 +418,13 @@ const ItemsLedger = () => {
                                 setSearchTerm('');
                                 setTypeFilter('');
                             }}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    setSearchTerm('');
+                                    setTypeFilter('');
+                                }
+                            }}
                         >
                             <BiPrinter className="mr-1" /> Print All
                         </Button>
@@ -357,6 +433,12 @@ const ItemsLedger = () => {
                             className="btn-action"
                             disabled={!ledgerData}
                             onClick={() => window.print()}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    window.print();
+                                }
+                            }}
                         >
                             <BiPrinter className="mr-1" /> Print Filtered
                         </Button>
@@ -382,7 +464,7 @@ const ItemsLedger = () => {
                                 {loading && (
                                     <tr>
                                         <td colSpan="10" className="text-center py-4">
-                                            Loading ledger data...
+                                            Loading...
                                         </td>
                                     </tr>
                                 )}
@@ -390,7 +472,7 @@ const ItemsLedger = () => {
                                 {!loading && !ledgerData && (
                                     <tr>
                                         <td colSpan="10" className="text-center py-4 text-muted">
-                                            Please select an item and date range to view its ledger
+                                            Please select an item and date range
                                         </td>
                                     </tr>
                                 )}
@@ -409,6 +491,13 @@ const ItemsLedger = () => {
                                                 key={index}
                                                 className={`searchClass ${index === selectedRowIndex ? 'selected-row' : ''}`}
                                                 onClick={() => setSelectedRowIndex(index)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        setSelectedRowIndex(index);
+                                                    }
+                                                }}
+                                                tabIndex={0}
                                             >
                                                 <td>{new Date(entry.date).toLocaleDateString()}</td>
                                                 <td>{entry.billNumber || ''}</td>
@@ -483,6 +572,19 @@ const ItemsLedger = () => {
                                     className={`list-group-item item-item ${index === selectedRowIndex ? 'active' : ''}`}
                                     onClick={() => handleSelectItem(item)}
                                     ref={index === selectedRowIndex ? selectedItemRef : null}
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleSelectItem(item);
+                                        } else if (e.key === 'ArrowDown') {
+                                            e.preventDefault();
+                                            setSelectedRowIndex(prev => Math.min(prev + 1, filteredItems.length - 1));
+                                        } else if (e.key === 'ArrowUp') {
+                                            e.preventDefault();
+                                            setSelectedRowIndex(prev => Math.max(prev - 1, 0));
+                                        }
+                                    }}
                                 >
                                     <div className="d-flex justify-content-between align-items-center">
                                         <div>

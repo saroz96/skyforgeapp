@@ -8,6 +8,7 @@ import Table from 'react-bootstrap/Table';
 import Spinner from 'react-bootstrap/Spinner';
 import Header from '../retailer/Header';
 import NotificationToast from '../NotificationToast';
+import ProductModal from './dashboard/modals/ProductModal';
 
 const Compositions = () => {
     const navigate = useNavigate();
@@ -23,6 +24,7 @@ const Compositions = () => {
     const [notificationType, setNotificationType] = useState('');
     const [companyData, setCompanyData] = useState(null);
     const [currentFiscalYear, setCurrentFiscalYear] = useState(null);
+    const [showProductModal, setShowProductModal] = useState(false);
 
     const api = axios.create({
         baseURL: process.env.REACT_APP_API_BASE_URL,
@@ -58,6 +60,20 @@ const Compositions = () => {
             setLoading(false);
         }
     };
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     const handleApiError = (error) => {
         let errorMessage = 'An error occurred';
@@ -393,6 +409,11 @@ const Compositions = () => {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
             )}
         </div>
     );

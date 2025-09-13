@@ -1,35 +1,8 @@
-/* Modal size and positioning */
-.custom-modal {
-    max-width: 95vw !important;
-    width: 95% !important;
-}
-
-.modal-90w {
-    min-width: 90vw;
-}
-
-.modal-xl {
-    max-width: 1200px;
-}
-
-/* Header styling */
-.modal-header-custom {
-    background-color: #f8f9fa;
-    border-bottom: 1px solid #dee2e6;
-    padding: 1rem 1.5rem;
-}
-
-/* Body styling */
-.modal-body-custom {
-    padding: 1.5rem;
-    max-height: 70vh;
-    overflow-y: auto;
-}
-
-/* Footer styling */
-.modal-footer-custom {
-    border-top: 1px solid #dee2e6;
-    padding: 1rem 1.5rem;
+/* ContactModal.css */
+.modal-custom-width {
+    max-width: calc(100% - 400px) !important;
+    margin-left: auto;
+    margin-right: auto;
 }
 
 /* Search input */
@@ -63,6 +36,8 @@
 .header-cell {
     font-weight: 600;
     color: #495057;
+    flex: 1;
+    padding: 0.5rem;
 }
 
 /* Contacts list */
@@ -74,7 +49,7 @@
 /* Contact row */
 .contact-row {
     display: flex;
-    padding: 0rem 0;
+    padding: 0.5rem;
     border-bottom: 1px solid #eee;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -92,8 +67,10 @@
 /* Contact cell */
 .contact-cell {
     flex: 1;
-    padding: 0;
+    padding: 0 0.5rem;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     align-self: center;
 }
 
@@ -105,13 +82,13 @@
 
 /* Responsive adjustments */
 @media (max-width: 992px) {
-    .custom-modal {
+    .modal-custom-width {
         max-width: 98vw !important;
         width: 98% !important;
     }
     
     .contact-cell {
         font-size: 0.9rem;
-        padding: 0 0.5rem;
+        padding: 0 0.25rem;
     }
 }

@@ -684,6 +684,7 @@ const EditPayment = () => {
                                             placeholder="Search party..."
                                             value={formData.accountName}
                                             readOnly
+                                            autoComplete='off'
                                             onFocus={openAccountModal}
                                             disabled={formData.status === 'canceled'}
                                             onKeyDown={(e) => {
@@ -848,6 +849,7 @@ const EditPayment = () => {
                                     className="form-control form-control-sm"
                                     placeholder="Search Account"
                                     autoFocus
+                                    autoComplete='off'
                                     onChange={handleAccountSearch}
                                     onKeyDown={(e) => {
                                         // Handle arrow keys and Enter in search input

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { FiCheckCircle, FiAlertTriangle } from 'react-icons/fi';
-import '../stylesheet/retailer/NotificationToast.css'; // We'll create this CSS file
+import '../stylesheet/retailer/NotificationToast.css';
 
 const NotificationToast = ({ message, type, show, onClose }) => {
     useEffect(() => {

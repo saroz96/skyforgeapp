@@ -8,9 +8,17 @@ import NotificationToast from '../../NotificationToast';
 import '../../../stylesheet/retailer/sales/AddCashSalesOpen.css';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const AddCashSalesOpen = () => {
     const navigate = useNavigate();
+    const [quantityErrors, setQuantityErrors] = useState({});
+    const [stockValidation, setStockValidation] = useState({
+        itemStockMap: new Map(), // Maps item ID to total available stock
+        batchStockMap: new Map(), // Maps batch unique ID to available stock
+        usedStockMap: new Map(), // Maps batch unique ID to used quantity across all entries
+    });
+    const [showProductModal, setShowProductModal] = useState(false);
     const transactionDateRef = useRef(null);
     const [isInitialDataLoaded, setIsInitialDataLoaded] = useState(false);
     const addressRef = useRef(null);
@@ -58,7 +66,7 @@ const AddCashSalesOpen = () => {
     const [filteredItems, setFilteredItems] = useState([]);
     const itemDropdownRef = useRef(null);
     const [company, setCompany] = useState({
-        dateFormat: 'english',
+        dateFormat: 'nepali',
         vatEnabled: true,
         fiscalYear: {}
     });
@@ -119,8 +127,114 @@ const AddCashSalesOpen = () => {
     }, [isInitialDataLoaded, company.dateFormat]);
 
     useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
+
+    useEffect(() => {
         calculateTotal();
     }, [items, formData]);
+
+    useEffect(() => {
+        if (allItems.length > 0) {
+            const newItemStockMap = new Map();
+            const newBatchStockMap = new Map();
+
+            allItems.forEach(item => {
+                // Calculate total stock for each item
+                const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
+                newItemStockMap.set(item._id, totalStock);
+
+                // Map each batch entry with its unique identifier
+                item.stockEntries.forEach(entry => {
+                    const batchKey = `${item._id}-${entry.batchNumber}-${entry.uniqueUuId}`;
+                    newBatchStockMap.set(batchKey, entry.quantity || 0);
+                });
+            });
+
+            setStockValidation(prev => ({
+                ...prev,
+                itemStockMap: newItemStockMap,
+                batchStockMap: newBatchStockMap
+            }));
+
+            // Validate existing items after stock maps are initialized
+            if (items.length > 0) {
+                validateAllQuantities();
+            }
+        }
+    }, [allItems]);
+
+    // Function to calculate used stock across all items
+    const calculateUsedStock = (items) => {
+        const newUsedStockMap = new Map();
+
+        items.forEach(item => {
+            const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
+            const currentUsed = newUsedStockMap.get(batchKey) || 0;
+            const itemQuantity = parseFloat(item.quantity) || 0;
+
+            newUsedStockMap.set(batchKey, currentUsed + itemQuantity);
+        });
+
+        return newUsedStockMap;
+    };
+
+    // Get available stock for display
+    const getAvailableStockForDisplay = (item) => {
+        if (!item) return 0;
+
+        const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
+        const availableStock = stockValidation.batchStockMap.get(batchKey);
+
+        // Return 0 if stock data is not available yet
+        return availableStock !== undefined ? availableStock : 0;
+    };
+
+    // Get remaining stock after accounting for all items in the bill
+    const getRemainingStock = (item, itemsToCheck = items) => {
+        if (!item) return 0;
+
+        const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
+        const availableStock = stockValidation.batchStockMap.get(batchKey);
+
+        // Return 0 if stock data is not available yet
+        if (availableStock === undefined) return 0;
+
+        const usedStockMap = calculateUsedStock(itemsToCheck);
+        const totalUsed = usedStockMap.get(batchKey) || 0;
+
+        return availableStock - totalUsed;
+    };
+
+    const validateQuantity = (index, quantity, itemsToValidate = items) => {
+        const item = itemsToValidate[index];
+        if (!item) return true;
+
+        const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
+        const availableStock = stockValidation.batchStockMap.get(batchKey) || 0;
+
+        // If stock data is not available yet, skip validation
+        if (availableStock === 0 && !stockValidation.batchStockMap.has(batchKey)) {
+            return true;
+        }
+
+        // Calculate total used quantity for this batch across all items
+        const usedStockMap = calculateUsedStock(itemsToValidate);
+        const totalUsed = usedStockMap.get(batchKey) || 0;
+
+        // The quantity is valid if it doesn't exceed available stock
+        return totalUsed <= availableStock;
+    };
 
     const handleAccountSearch = (e) => {
         const searchTerm = e.target.value.toLowerCase();
@@ -192,13 +306,59 @@ const AddCashSalesOpen = () => {
         return `${year}-${month}-${day}`;
     };
 
-    const addItemToBill = (item, batchInfo) => {
-        const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
+    // const addItemToBill = (item, batchInfo) => {
+    //     const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
 
-        if (totalStock === 0) {
+    //     if (totalStock === 0) {
+    //         setNotification({
+    //             show: true,
+    //             message: `Item "${item.name}" has zero stock and cannot be added to the bill.`,
+    //             type: 'error'
+    //         });
+    //         itemSearchRef.current.value = '';
+    //         itemSearchRef.current.focus();
+    //         return;
+    //     }
+
+    //     const newItem = {
+    //         item: item._id,
+    //         uniqueNumber: item.uniqueNumber || 'N/A',
+    //         hscode: item.hscode,
+    //         name: item.name,
+    //         category: item.category?.name || 'No Category',
+    //         batchNumber: batchInfo.batchNumber || '',
+    //         expiryDate: batchInfo.expiryDate ? new Date(batchInfo.expiryDate).toISOString().split('T')[0] : '',
+    //         quantity: 0,
+    //         unit: item.unit,
+    //         price: batchInfo.price || 0,
+    //         puPrice: batchInfo.puPrice || 0,
+    //         netPuPrice: batchInfo.netPuPrice || 0,
+    //         amount: 0,
+    //         vatStatus: item.vatStatus,
+    //         uniqueUuId: batchInfo.uniqueUuId
+    //     };
+
+    //     setItems([...items, newItem]);
+    //     setShowItemDropdown(false);
+    //     itemSearchRef.current.value = '';
+
+    //     setTimeout(() => {
+    //         const quantityInput = document.getElementById(`quantity-${items.length}`);
+    //         if (quantityInput) {
+    //             quantityInput.focus();
+    //             quantityInput.select();
+    //         }
+    //     }, 100);
+    // };
+
+    const addItemToBill = (item, batchInfo) => {
+        const batchKey = `${item._id}-${batchInfo.batchNumber}-${batchInfo.uniqueUuId}`;
+        const availableStock = stockValidation.batchStockMap.get(batchKey) || 0;
+
+        if (availableStock === 0) {
             setNotification({
                 show: true,
-                message: `Item "${item.name}" has zero stock and cannot be added to the bill.`,
+                message: `Item "${item.name}" has zero stock in this batch and cannot be added to the bill.`,
                 type: 'error'
             });
             itemSearchRef.current.value = '';
@@ -216,7 +376,7 @@ const AddCashSalesOpen = () => {
             expiryDate: batchInfo.expiryDate ? new Date(batchInfo.expiryDate).toISOString().split('T')[0] : '',
             quantity: 0,
             unit: item.unit,
-            price: batchInfo.price || 0,
+            price: Math.round(batchInfo.price * 100) / 100 || 0,
             puPrice: batchInfo.puPrice || 0,
             netPuPrice: batchInfo.netPuPrice || 0,
             amount: 0,
@@ -224,12 +384,21 @@ const AddCashSalesOpen = () => {
             uniqueUuId: batchInfo.uniqueUuId
         };
 
-        setItems([...items, newItem]);
+        const updatedItems = [...items, newItem];
+        setItems(updatedItems);
         setShowItemDropdown(false);
         itemSearchRef.current.value = '';
 
+        // Show available stock info
+        setNotification({
+            show: true,
+            message: `Available stock: ${availableStock}`,
+            type: 'success'
+        });
+
+        // Focus on quantity field
         setTimeout(() => {
-            const quantityInput = document.getElementById(`quantity-${items.length}`);
+            const quantityInput = document.getElementById(`quantity-${updatedItems.length - 1}`);
             if (quantityInput) {
                 quantityInput.focus();
                 quantityInput.select();
@@ -237,20 +406,104 @@ const AddCashSalesOpen = () => {
         }, 100);
     };
 
+    // const updateItemField = (index, field, value) => {
+    //     const updatedItems = [...items];
+    //     updatedItems[index][field] = value;
+
+    //     if (field === 'quantity' || field === 'price') {
+    //         updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].price).toFixed(2);
+    //     }
+
+    //     setItems(updatedItems);
+    // };
     const updateItemField = (index, field, value) => {
         const updatedItems = [...items];
         updatedItems[index][field] = value;
 
         if (field === 'quantity' || field === 'price') {
+            if (field === 'quantity') {
+                const item = updatedItems[index];
+                const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
+
+                // Only validate if stock data is available
+                if (stockValidation.batchStockMap.has(batchKey)) {
+                    const isValid = validateQuantity(index, value, updatedItems);
+                    const remainingStock = getRemainingStock(item, updatedItems);
+                    const availableStock = getAvailableStockForDisplay(item);
+
+                    if (!isValid) {
+                        setQuantityErrors(prev => ({
+                            ...prev,
+                            [index]: `Stock: ${availableStock} | Rem.: ${remainingStock}`
+                        }));
+                    } else {
+                        setQuantityErrors(prev => {
+                            const newErrors = { ...prev };
+                            delete newErrors[index];
+                            return newErrors;
+                        });
+                    }
+                }
+            }
+
             updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].price).toFixed(2);
         }
 
         setItems(updatedItems);
+
+        if (formData.discountPercentage || formData.discountAmount) {
+            const subTotal = calculateTotal(updatedItems).subTotal;
+
+            if (formData.discountPercentage) {
+                const discountAmount = (subTotal * formData.discountPercentage) / 100;
+                setFormData(prev => ({
+                    ...prev,
+                    discountAmount: discountAmount.toFixed(2)
+                }));
+            } else if (formData.discountAmount) {
+                const discountPercentage = subTotal > 0 ? (formData.discountAmount / subTotal) * 100 : 0;
+                setFormData(prev => ({
+                    ...prev,
+                    discountPercentage: discountPercentage.toFixed(2)
+                }));
+            }
+        }
     };
+
+    // const removeItem = (index) => {
+    //     const updatedItems = items.filter((_, i) => i !== index);
+    //     setItems(updatedItems);
+    // };
 
     const removeItem = (index) => {
         const updatedItems = items.filter((_, i) => i !== index);
         setItems(updatedItems);
+
+        // Revalidate all quantities after removal
+        setTimeout(() => {
+            validateAllQuantities(updatedItems);
+        }, 0);
+    };
+
+    const validateAllQuantities = (itemsToValidate = items) => {
+        const newErrors = {};
+
+        itemsToValidate.forEach((item, index) => {
+            const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
+
+            // Only validate if stock data is available
+            if (stockValidation.batchStockMap.has(batchKey)) {
+                const isValid = validateQuantity(index, item.quantity, itemsToValidate);
+                if (!isValid) {
+                    const remainingStock = getRemainingStock(item, itemsToValidate);
+                    const availableStock = getAvailableStockForDisplay(item);
+                    newErrors[index] = `Stock: ${availableStock} | Rem.: ${remainingStock}`;
+                }
+            }
+        });
+
+        setQuantityErrors(newErrors);
+        return Object.keys(newErrors).length === 0;
     };
 
     const calculateTotal = (itemsToCalculate = items) => {
@@ -357,6 +610,7 @@ const AddCashSalesOpen = () => {
             setFilteredAccounts([]); // Reset filtered accounts
             setNextBillNumber(data.data.nextSalesBillNumber);
             setItems([]);
+            setQuantityErrors({}); // Clear quantity errors
 
             // Clear the account search input if it exists
             if (accountSearchRef.current) {
@@ -383,6 +637,26 @@ const AddCashSalesOpen = () => {
 
     const handleSubmit = async (e, print = false) => {
         e.preventDefault();
+        // Validate all quantities before submitting
+        const isValid = validateAllQuantities();
+        if (!isValid) {
+            setNotification({
+                show: true,
+                message: 'Please fix quantity errors before submitting',
+                type: 'error'
+            });
+
+            // Focus on the first error
+            const firstErrorIndex = Object.keys(quantityErrors)[0];
+            if (firstErrorIndex !== undefined) {
+                setTimeout(() => {
+                    document.getElementById(`quantity-${firstErrorIndex}`)?.focus();
+                }, 100);
+            }
+
+            return;
+        }
+
         setIsSaving(true);
 
         try {
@@ -409,7 +683,7 @@ const AddCashSalesOpen = () => {
                     unit: item.unit?._id,
                     price: item.price,
                     puPrice: item.puPrice,
-                    netPuPrice: item.netPuPrice,
+                    netPuPrice: item.netPuPrice || item.puPrice,
                     vatStatus: item.vatStatus,
                     uniqueUuId: item.uniqueUuId
                 })),
@@ -567,7 +841,7 @@ const AddCashSalesOpen = () => {
                                             name="transactionDateRoman"
                                             id="transactionDateRoman"
                                             className="form-control"
-                                            ref={company.dateFormat === 'english' ? transactionDateRef : null}
+                                            ref={company.dateFormat === 'nepali' ? transactionDateRef : null}
                                             value={formData.transactionDateRoman}
                                             onChange={(e) => setFormData({ ...formData, transactionDateRoman: e.target.value })}
                                             onKeyDown={(e) => {
@@ -711,116 +985,134 @@ const AddCashSalesOpen = () => {
                                     </tr>
                                 </thead>
                                 <tbody id="items">
-                                    {items.map((item, index) => (
-                                        <tr key={index} className={`item ${item.vatStatus === 'vatable' ? 'vatable-item' : 'non-vatable-item'}`}>
-                                            <td>{index + 1}</td>
-                                            <td>{item.uniqueNumber}</td>
-                                            <td>
-                                                <input type="hidden" name={`items[${index}][hscode]`} value={item.hscode} />
-                                                {item.hscode}
-                                            </td>
-                                            <td className="col-3">
-                                                <input type="hidden" name={`items[${index}][item]`} value={item.item} />
-                                                {item.name}
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="text"
-                                                    name={`items[${index}][batchNumber]`}
-                                                    className="form-control item-batchNumber"
-                                                    id={`batchNumber-${index}`}
-                                                    value={item.batchNumber}
-                                                    onChange={(e) => updateItemField(index, 'batchNumber', e.target.value)}
-                                                    required
-                                                    onFocus={(e) => {
-                                                        e.target.select();
-                                                    }}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            document.getElementById(`expiryDate-${index}`)?.focus();
-                                                        }
-                                                    }}
-                                                    readOnly
-                                                />
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="date"
-                                                    name={`items[${index}][expiryDate]`}
-                                                    className="form-control item-expiryDate"
-                                                    id={`expiryDate-${index}`}
-                                                    value={item.expiryDate}
-                                                    onChange={(e) => updateItemField(index, 'expiryDate', e.target.value)}
-                                                    required
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            document.getElementById(`quantity-${index}`)?.focus();
-                                                        }
-                                                    }}
-                                                    readOnly
-                                                />
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="number"
-                                                    name={`items[${index}][quantity]`}
-                                                    className="form-control item-quantity"
-                                                    id={`quantity-${index}`}
-                                                    value={item.quantity}
-                                                    onChange={(e) => updateItemField(index, 'quantity', e.target.value)}
-                                                    required
-                                                    onFocus={(e) => {
-                                                        e.target.select();
-                                                    }}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            document.getElementById(`price-${index}`)?.focus();
-                                                        }
-                                                    }}
-                                                />
-                                            </td>
-                                            <td>
-                                                {item.unit?.name}
-                                                <input type="hidden" name={`items[${index}][unit]`} value={item.unit?._id} />
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="number"
-                                                    name={`items[${index}][price]`}
-                                                    className="form-control item-price"
-                                                    id={`price-${index}`}
-                                                    value={item.price}
-                                                    onChange={(e) => updateItemField(index, 'price', e.target.value)}
-                                                    onFocus={(e) => {
-                                                        e.target.select();
-                                                    }}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            itemSearchRef.current?.focus();
-                                                        }
-                                                    }}
-                                                />
-                                            </td>
-                                            <td className="item-amount">{item.amount}</td>
-                                            <td className="align-middle">
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-sm btn-danger"
-                                                    onClick={() => removeItem(index)}
-                                                >
-                                                    <i className="bi bi-trash"></i>
-                                                </button>
-                                            </td>
-                                            <input type="hidden" name={`items[${index}][vatStatus]`} value={item.vatStatus} />
-                                            <input type="hidden" name={`items[${index}][puPrice]`} value={item.puPrice} />
-                                            <input type="hidden" name={`items[${index}][netPuPrice]`} value={item.netPuPrice} />
-                                            <input type="hidden" name={`items[${index}][uniqueUuId]`} value={item.uniqueUuId} />
-                                        </tr>
-                                    ))}
+                                    {items.map((item, index) => {
+                                        const availableStock = getAvailableStockForDisplay(item);
+                                        const remainingStock = getRemainingStock(item);
+                                        return (
+                                            <tr key={index} className={`item ${item.vatStatus === 'vatable' ? 'vatable-item' : 'non-vatable-item'}`}>
+                                                <td>{index + 1}</td>
+                                                <td>{item.uniqueNumber}</td>
+                                                <td>
+                                                    <input type="hidden" name={`items[${index}][hscode]`} value={item.hscode} />
+                                                    {item.hscode}
+                                                </td>
+                                                <td className="col-3">
+                                                    <input type="hidden" name={`items[${index}][item]`} value={item.item} />
+                                                    {item.name}
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="text"
+                                                        name={`items[${index}][batchNumber]`}
+                                                        className="form-control item-batchNumber"
+                                                        id={`batchNumber-${index}`}
+                                                        value={item.batchNumber}
+                                                        onChange={(e) => updateItemField(index, 'batchNumber', e.target.value)}
+                                                        required
+                                                        onFocus={(e) => {
+                                                            e.target.select();
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                document.getElementById(`expiryDate-${index}`)?.focus();
+                                                            }
+                                                        }}
+                                                        readOnly
+                                                    />
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="date"
+                                                        name={`items[${index}][expiryDate]`}
+                                                        className="form-control item-expiryDate"
+                                                        id={`expiryDate-${index}`}
+                                                        value={item.expiryDate}
+                                                        onChange={(e) => updateItemField(index, 'expiryDate', e.target.value)}
+                                                        required
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                document.getElementById(`quantity-${index}`)?.focus();
+                                                            }
+                                                        }}
+                                                        readOnly
+                                                    />
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="number"
+                                                        name={`items[${index}][quantity]`}
+                                                        className={`form-control item-quantity ${quantityErrors[index] ? 'is-invalid' : ''}`}
+                                                        id={`quantity-${index}`}
+                                                        value={item.quantity}
+                                                        onChange={(e) => updateItemField(index, 'quantity', e.target.value)}
+                                                        required
+                                                        min="0"
+                                                        max={availableStock}
+                                                        onFocus={(e) => {
+                                                            e.target.select();
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                // Only move to next field if quantity is valid
+                                                                if (!quantityErrors[index]) {
+                                                                    document.getElementById(`price-${index}`)?.focus();
+                                                                } else {
+                                                                    // Keep focus on quantity field if there's an error
+                                                                    e.target.focus();
+                                                                    e.target.select();
+                                                                }
+                                                            }
+                                                        }}
+                                                    />
+                                                    {quantityErrors[index] && (
+                                                        <div className="invalid-feedback d-block small">
+                                                            {quantityErrors[index]}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td>
+                                                    {item.unit?.name}
+                                                    <input type="hidden" name={`items[${index}][unit]`} value={item.unit?._id} />
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="number"
+                                                        name={`items[${index}][price]`}
+                                                        className="form-control item-price"
+                                                        id={`price-${index}`}
+                                                        value={item.price}
+                                                        onChange={(e) => updateItemField(index, 'price', e.target.value)}
+                                                        onFocus={(e) => {
+                                                            e.target.select();
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                itemSearchRef.current?.focus();
+                                                            }
+                                                        }}
+                                                    />
+                                                </td>
+                                                <td className="item-amount">{item.amount}</td>
+                                                <td className="align-middle">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-danger"
+                                                        onClick={() => removeItem(index)}
+                                                    >
+                                                        <i className="bi bi-trash"></i>
+                                                    </button>
+                                                </td>
+                                                <input type="hidden" name={`items[${index}][vatStatus]`} value={item.vatStatus} />
+                                                <input type="hidden" name={`items[${index}][puPrice]`} value={item.puPrice} />
+                                                <input type="hidden" name={`items[${index}][netPuPrice]`} value={item.netPuPrice} />
+                                                <input type="hidden" name={`items[${index}][uniqueUuId]`} value={item.uniqueUuId} />
+                                            </tr>
+                                        )
+                                    })}
                                 </tbody>
                             </table>
                         </div>
@@ -1431,118 +1723,143 @@ const AddCashSalesOpen = () => {
             )}
 
             {showBatchModal && selectedItemForBatch && (
-                <div className="modal fade show" id="batchModal" tabIndex="-1" style={{ display: 'block' }}>
-                    <div className="modal-dialog modal-lg">
-                        <div className="modal-content">
-                            <div className="modal-header py-2">
-                                <h5 className="modal-title mb-0" style={{ fontSize: '1rem' }}>Batch Info: {selectedItemForBatch.name}</h5>
-                                <button type="button" className="close p-0" style={{ fontSize: '1.5rem' }} onClick={() => setShowBatchModal(false)}>
-                                    <span aria-hidden="true">&times;</span>
-                                </button>
-                            </div>
-                            <div className="modal-body p-0" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
-                                {selectedItemForBatch.stockEntries.every(entry => entry.quantity === 0) ? (
-                                    <div className="alert alert-warning py-1 px-2 mb-0" style={{ fontSize: '0.85rem' }}>Out of Stock</div>
-                                ) : (
-                                    <table className="table table-sm mb-0">
-                                        <thead>
-                                            <tr className="small">
-                                                <th className="py-1">Batch</th>
-                                                <th className="py-1">Expiry</th>
-                                                <th className="py-1">Qty</th>
-                                                <th className="py-1">S.P</th>
-                                                <th className="py-1">C.P</th>
-                                                <th className="py-1">%</th>
-                                                <th className="py-1">Mrp</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {selectedItemForBatch.stockEntries
-                                                .filter(entry => entry.quantity > 0)
-                                                .map((entry, index) => (
-                                                    <tr
-                                                        key={index}
-                                                        className={`batch-row small ${index === 0 ? 'bg-primary text-white' : ''}`}
-                                                        style={{ height: '30px', cursor: 'pointer' }}
-                                                        onClick={() => handleBatchRowClick({
-                                                            batchNumber: entry.batchNumber,
-                                                            expiryDate: entry.expiryDate,
-                                                            price: entry.price,
-                                                            puPrice: entry.puPrice,
-                                                            netPuPrice: entry.netPuPrice,
-                                                            uniqueUuId: entry.uniqueUuId
-                                                        })}
-                                                        tabIndex={0}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                handleBatchRowClick({
-                                                                    batchNumber: entry.batchNumber,
-                                                                    expiryDate: entry.expiryDate,
-                                                                    price: entry.price,
-                                                                    puPrice: entry.puPrice,
-                                                                    netPuPrice: entry.netPuPrice,
-                                                                    uniqueUuId: entry.uniqueUuId
-                                                                });
-                                                            } else if (e.key === 'ArrowDown') {
-                                                                e.preventDefault();
-                                                                const nextRow = e.currentTarget.nextElementSibling;
-                                                                if (nextRow) {
-                                                                    e.currentTarget.classList.remove('bg-primary', 'text-white');
-                                                                    nextRow.classList.add('bg-primary', 'text-white');
-                                                                    nextRow.focus();
-                                                                }
-                                                            } else if (e.key === 'ArrowUp') {
-                                                                e.preventDefault();
-                                                                const prevRow = e.currentTarget.previousElementSibling;
-                                                                if (prevRow) {
-                                                                    e.currentTarget.classList.remove('bg-primary', 'text-white');
-                                                                    prevRow.classList.add('bg-primary', 'text-white');
-                                                                    prevRow.focus();
-                                                                } else {
-                                                                    e.currentTarget.focus();
-                                                                }
-                                                            }
-                                                        }}
-                                                        onFocus={(e) => {
-                                                            document.querySelectorAll('.batch-row').forEach(row => {
-                                                                row.classList.remove('bg-primary', 'text-white');
-                                                            });
-                                                            e.currentTarget.classList.add('bg-primary', 'text-white');
-                                                        }}
-                                                        onMouseEnter={(e) => {
-                                                            document.querySelectorAll('.batch-row').forEach(row => {
-                                                                row.classList.remove('bg-primary', 'text-white');
-                                                            });
-                                                            e.currentTarget.classList.add('bg-primary', 'text-white');
-                                                        }}
-                                                    >
-                                                        <td className="py-1">{entry.batchNumber || 'N/A'}</td>
-                                                        <td className="py-1">{formatDateForInput(entry.expiryDate)}</td>
-                                                        <td className="py-1">{entry.quantity}</td>
-                                                        <td className="py-1">{Math.round(entry.price * 100) / 100}</td>
-                                                        <td className="py-1">{Math.round(entry.puPrice * 100) / 100}</td>
-                                                        <td className="py-1">{Math.round(entry.marginPercentage * 100) / 100}</td>
-                                                        <td className="py-1">{Math.round(entry.mrp * 100) / 100}</td>
-                                                    </tr>
-                                                ))
-                                            }
-                                        </tbody>
-                                    </table>
-                                )}
-                            </div>
-                            <div className="modal-footer py-1">
+                <div className="modal fade show" id="batchModal" tabIndex="-1" style={{ display: 'block', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+                    <div className="modal-dialog modal-lg modal-dialog-centered">
+                        <div className="modal-content" style={{ borderRadius: '8px', overflow: 'hidden' }}>
+                            {/* Modal Header */}
+                            <div className="modal-header py-2" style={{ backgroundColor: '#f8f9fa', borderBottom: '1px solid #dee2e6' }}>
+                                <h5 className="modal-title mb-0 mx-auto fw-semibold" style={{ fontSize: '1.1rem' }}>
+                                    <i className="bi bi-box-seam me-2"></i>
+                                    Batch Information: {selectedItemForBatch.name}
+                                </h5>
                                 <button
                                     type="button"
-                                    className="btn btn-secondary btn-sm py-0 px-2"
+                                    className="btn-close position-absolute"
+                                    style={{ right: '1rem', top: '0.75rem' }}
+                                    onClick={() => setShowBatchModal(false)}
+                                    aria-label="Close"
+                                ></button>
+                            </div>
+
+                            {/* Modal Body */}
+                            <div className="modal-body p-0" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+                                {selectedItemForBatch.stockEntries.every(entry => entry.quantity === 0) ? (
+                                    <div className="d-flex justify-content-center align-items-center py-4">
+                                        <div className="alert alert-warning d-flex align-items-center py-2 px-3 mb-0 w-75 text-center">
+                                            <i className="bi bi-exclamation-triangle-fill me-2"></i>
+                                            <span>This item is currently out of stock</span>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="table-responsive">
+                                        <table className="table table-sm table-hover mb-0">
+                                            <thead className="table-light">
+                                                <tr className="text-center">
+                                                    <th className="py-2">Batch</th>
+                                                    <th className="py-2">Expiry</th>
+                                                    <th className="py-2">Qty</th>
+                                                    <th className="py-2">S.P</th>
+                                                    <th className="py-2">C.P</th>
+                                                    <th className="py-2">%</th>
+                                                    <th className="py-2">MRP</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {selectedItemForBatch.stockEntries
+                                                    .filter(entry => entry.quantity > 0)
+                                                    .map((entry, index) => (
+                                                        <tr
+                                                            key={index}
+                                                            className={`batch-row text-center ${index === 0 ? 'bg-primary text-white' : ''}`}
+                                                            style={{ height: '42px', cursor: 'pointer' }}
+                                                            onClick={() => handleBatchRowClick({
+                                                                batchNumber: entry.batchNumber,
+                                                                expiryDate: entry.expiryDate,
+                                                                price: entry.price,
+                                                                puPrice: entry.puPrice,
+                                                                netPuPrice: entry.netPuPrice,
+                                                                uniqueUuId: entry.uniqueUuId
+                                                            })}
+                                                            tabIndex={0}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter') {
+                                                                    e.preventDefault();
+                                                                    handleBatchRowClick({
+                                                                        batchNumber: entry.batchNumber,
+                                                                        expiryDate: entry.expiryDate,
+                                                                        price: entry.price,
+                                                                        puPrice: entry.puPrice,
+                                                                        netPuPrice: entry.netPuPrice,
+                                                                        uniqueUuId: entry.uniqueUuId
+                                                                    });
+                                                                } else if (e.key === 'ArrowDown') {
+                                                                    e.preventDefault();
+                                                                    const nextRow = e.currentTarget.nextElementSibling;
+                                                                    if (nextRow) {
+                                                                        e.currentTarget.classList.remove('bg-primary', 'text-white');
+                                                                        nextRow.classList.add('bg-primary', 'text-white');
+                                                                        nextRow.focus();
+                                                                    }
+                                                                } else if (e.key === 'ArrowUp') {
+                                                                    e.preventDefault();
+                                                                    const prevRow = e.currentTarget.previousElementSibling;
+                                                                    if (prevRow) {
+                                                                        e.currentTarget.classList.remove('bg-primary', 'text-white');
+                                                                        prevRow.classList.add('bg-primary', 'text-white');
+                                                                        prevRow.focus();
+                                                                    } else {
+                                                                        e.currentTarget.focus();
+                                                                    }
+                                                                }
+                                                            }}
+                                                            onFocus={(e) => {
+                                                                document.querySelectorAll('.batch-row').forEach(row => {
+                                                                    row.classList.remove('bg-primary', 'text-white');
+                                                                });
+                                                                e.currentTarget.classList.add('bg-primary', 'text-white');
+                                                            }}
+                                                            onMouseEnter={(e) => {
+                                                                document.querySelectorAll('.batch-row').forEach(row => {
+                                                                    row.classList.remove('bg-primary', 'text-white');
+                                                                });
+                                                                e.currentTarget.classList.add('bg-primary', 'text-white');
+                                                            }}
+                                                        >
+                                                            <td className="py-2 align-middle">{entry.batchNumber || 'N/A'}</td>
+                                                            <td className="py-2 align-middle">{formatDateForInput(entry.expiryDate)}</td>
+                                                            <td className="py-2 align-middle fw-semibold">{entry.quantity}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.price * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.puPrice * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.marginPercentage * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.mrp * 100) / 100}</td>
+                                                        </tr>
+                                                    ))
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Modal Footer */}
+                            <div className="modal-footer py-2 justify-content-center" style={{ backgroundColor: '#f8f9fa', borderTop: '1px solid #dee2e6' }}>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm py-1 px-3 d-flex align-items-center"
                                     onClick={() => setShowBatchModal(false)}
                                 >
+                                    <i className="bi bi-x-circle me-1"></i>
                                     Close
                                 </button>
                             </div>
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
             )}
 
             <NotificationToast

@@ -178,7 +178,7 @@ const UserDetail = () => {
                                 </div>
                                 {currentUser?.isAdminOrSupervisor || !user.isOwner && (
                                     <div className="card-footer text-end">
-                                        <Link to="/api/auth/admin/users/list" className="btn btn-outline-primary">
+                                        <Link to="/auth/admin/users/list" className="btn btn-outline-primary">
                                             <FaArrowLeft className="me-2" /> Back to User List
                                         </Link>
                                     </div>

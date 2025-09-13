@@ -8,6 +8,7 @@ import Table from 'react-bootstrap/Table';
 import Spinner from 'react-bootstrap/Spinner';
 import Header from '../retailer/Header';
 import NotificationToast from '../NotificationToast';
+import ProductModal from './dashboard/modals/ProductModal';
 
 const AccountGroups = () => {
     const navigate = useNavigate();
@@ -22,6 +23,7 @@ const AccountGroups = () => {
     const [notificationMessage, setNotificationMessage] = useState('');
     const [notificationType, setNotificationType] = useState('');
     const [companyData, setCompanyData] = useState(null);
+    const [showProductModal, setShowProductModal] = useState(false);
 
     const api = axios.create({
         baseURL: process.env.REACT_APP_API_BASE_URL,
@@ -124,11 +126,6 @@ const AccountGroups = () => {
         }
     };
 
-    // const handleFormChange = (e) => {
-    //     const { name, value } = e.target;
-    //     setFormData(prev => ({ ...prev, [name]: value }));
-    // };
-
     // Handle keyboard shortcuts
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -151,6 +148,21 @@ const AccountGroups = () => {
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
     }, []);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
+
 
     const handleFormChange = (e) => {
         const { name, value } = e.target;
@@ -436,6 +448,11 @@ const AccountGroups = () => {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
             )}
         </div>
     );

@@ -96,14 +96,13 @@ const DashboardV1 = () => {
                     onHide={() => setShowContactsModal(false)}
                 />
             </div>
-            <div className="app-content pt-4">
+            <div className="app-content pt-3">
                 <div className="container-fluid">
                     <div className="row">
                         {isAdminOrSupervisor && (
                             <StatsCards />
                         )}
-
-                        <div className="row mt-3">
+                        <div className="row">
                             <div className="col-lg-7 connectedSortable">
                                 <SalesChart />
                             </div>

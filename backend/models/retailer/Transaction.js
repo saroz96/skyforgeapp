@@ -66,6 +66,15 @@ const transactionSchema = new mongoose.Schema({
             return wsUnit * value;
         }
     },
+    bonus: {
+        type: Number,
+        set: function (value) {
+            // Calculate quantity based on WSUnit
+            // Use default value of 1 for WSUnit if not specified
+            const wsUnit = this.WSUnit || 1;
+            return wsUnit * value;
+        }
+    },
     price: {
         type: Number,
         default: 0,

@@ -811,7 +811,7 @@ const EditCashSales = () => {
                                                     name={`items[${index}][price]`}
                                                     className="form-control item-price"
                                                     id={`price-${index}`}
-                                                    value={item.price}
+                                                    value={Math.round(item.price * 100) / 100}
                                                     onChange={(e) => updateItemField(index, 'price', e.target.value)}
                                                     onFocus={(e) => {
                                                         e.target.select();
@@ -1221,6 +1221,7 @@ const EditCashSales = () => {
                     </form>
                 </div>
             </div>
+
             {showAccountModal && (
                 <div className="modal fade show" id="accountModal" tabIndex="-1" style={{ display: 'block' }}>
                     <div className="modal-dialog modal-xl modal-dialog-centered">
@@ -1449,7 +1450,7 @@ const EditCashSales = () => {
                 </div>
             )}
 
-            {showBatchModal && selectedItemForBatch && (
+            {/* {showBatchModal && selectedItemForBatch && (
                 <div className="modal fade show" id="batchModal" tabIndex="-1" style={{ display: 'block' }}>
                     <div className="modal-dialog modal-lg">
                         <div className="modal-content">
@@ -1556,6 +1557,141 @@ const EditCashSales = () => {
                                     className="btn btn-secondary btn-sm py-0 px-2"
                                     onClick={() => setShowBatchModal(false)}
                                 >
+                                    Close
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )} */}
+
+            {showBatchModal && selectedItemForBatch && (
+                <div className="modal fade show" id="batchModal" tabIndex="-1" style={{ display: 'block', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+                    <div className="modal-dialog modal-lg modal-dialog-centered">
+                        <div className="modal-content" style={{ borderRadius: '8px', overflow: 'hidden' }}>
+                            {/* Modal Header */}
+                            <div className="modal-header py-2" style={{ backgroundColor: '#f8f9fa', borderBottom: '1px solid #dee2e6' }}>
+                                <h5 className="modal-title mb-0 mx-auto fw-semibold" style={{ fontSize: '1.1rem' }}>
+                                    <i className="bi bi-box-seam me-2"></i>
+                                    Batch Information: {selectedItemForBatch.name}
+                                </h5>
+                                <button
+                                    type="button"
+                                    className="btn-close position-absolute"
+                                    style={{ right: '1rem', top: '0.75rem' }}
+                                    onClick={() => setShowBatchModal(false)}
+                                    aria-label="Close"
+                                ></button>
+                            </div>
+
+                            {/* Modal Body */}
+                            <div className="modal-body p-0" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+                                {selectedItemForBatch.stockEntries.every(entry => entry.quantity === 0) ? (
+                                    <div className="d-flex justify-content-center align-items-center py-4">
+                                        <div className="alert alert-warning d-flex align-items-center py-2 px-3 mb-0 w-75 text-center">
+                                            <i className="bi bi-exclamation-triangle-fill me-2"></i>
+                                            <span>This item is currently out of stock</span>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="table-responsive">
+                                        <table className="table table-sm table-hover mb-0">
+                                            <thead className="table-light">
+                                                <tr className="text-center">
+                                                    <th className="py-2">Batch No.</th>
+                                                    <th className="py-2">Expiry Date</th>
+                                                    <th className="py-2">Quantity</th>
+                                                    <th className="py-2">S.P</th>
+                                                    <th className="py-2">C.P</th>
+                                                    <th className="py-2">%</th>
+                                                    <th className="py-2">MRP</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {selectedItemForBatch.stockEntries
+                                                    .filter(entry => entry.quantity > 0)
+                                                    .map((entry, index) => (
+                                                        <tr
+                                                            key={index}
+                                                            className={`batch-row text-center ${index === 0 ? 'bg-primary text-white' : ''}`}
+                                                            style={{ height: '42px', cursor: 'pointer' }}
+                                                            onClick={() => handleBatchRowClick({
+                                                                batchNumber: entry.batchNumber,
+                                                                expiryDate: entry.expiryDate,
+                                                                price: entry.price,
+                                                                puPrice: entry.puPrice,
+                                                                netPuPrice: entry.netPuPrice,
+                                                                uniqueUuId: entry.uniqueUuId
+                                                            })}
+                                                            tabIndex={0}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter') {
+                                                                    e.preventDefault();
+                                                                    handleBatchRowClick({
+                                                                        batchNumber: entry.batchNumber,
+                                                                        expiryDate: entry.expiryDate,
+                                                                        price: entry.price,
+                                                                        puPrice: entry.puPrice,
+                                                                        netPuPrice: entry.netPuPrice,
+                                                                        uniqueUuId: entry.uniqueUuId
+                                                                    });
+                                                                } else if (e.key === 'ArrowDown') {
+                                                                    e.preventDefault();
+                                                                    const nextRow = e.currentTarget.nextElementSibling;
+                                                                    if (nextRow) {
+                                                                        e.currentTarget.classList.remove('bg-primary', 'text-white');
+                                                                        nextRow.classList.add('bg-primary', 'text-white');
+                                                                        nextRow.focus();
+                                                                    }
+                                                                } else if (e.key === 'ArrowUp') {
+                                                                    e.preventDefault();
+                                                                    const prevRow = e.currentTarget.previousElementSibling;
+                                                                    if (prevRow) {
+                                                                        e.currentTarget.classList.remove('bg-primary', 'text-white');
+                                                                        prevRow.classList.add('bg-primary', 'text-white');
+                                                                        prevRow.focus();
+                                                                    } else {
+                                                                        e.currentTarget.focus();
+                                                                    }
+                                                                }
+                                                            }}
+                                                            onFocus={(e) => {
+                                                                document.querySelectorAll('.batch-row').forEach(row => {
+                                                                    row.classList.remove('bg-primary', 'text-white');
+                                                                });
+                                                                e.currentTarget.classList.add('bg-primary', 'text-white');
+                                                            }}
+                                                            onMouseEnter={(e) => {
+                                                                document.querySelectorAll('.batch-row').forEach(row => {
+                                                                    row.classList.remove('bg-primary', 'text-white');
+                                                                });
+                                                                e.currentTarget.classList.add('bg-primary', 'text-white');
+                                                            }}
+                                                        >
+                                                            <td className="py-2 align-middle">{entry.batchNumber || 'N/A'}</td>
+                                                            <td className="py-2 align-middle">{formatDateForInput(entry.expiryDate)}</td>
+                                                            <td className="py-2 align-middle fw-semibold">{entry.quantity}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.price * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.puPrice * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.marginPercentage * 100) / 100}</td>
+                                                            <td className="py-2 align-middle">{Math.round(entry.mrp * 100) / 100}</td>
+                                                        </tr>
+                                                    ))
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Modal Footer */}
+                            <div className="modal-footer py-2 justify-content-center" style={{ backgroundColor: '#f8f9fa', borderTop: '1px solid #dee2e6' }}>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm py-1 px-3 d-flex align-items-center"
+                                    onClick={() => setShowBatchModal(false)}
+                                >
+                                    <i className="bi bi-x-circle me-1"></i>
                                     Close
                                 </button>
                             </div>

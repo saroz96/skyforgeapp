@@ -69,7 +69,12 @@ const PurchaseBillSchema = new Schema({
         },
         netPuPrice: {
             type: Number,
-            default: 0,
+            set: function (value) {
+                // Calculate quantity based on WSUnit
+                // Use default value of 1 for WSUnit if not specified
+                const wsUnit = this.WSUnit || 1;
+                return value / wsUnit;
+            }
         },
         CCPercentage: {
             type: Number,

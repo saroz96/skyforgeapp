@@ -733,4 +733,337 @@ router.post('/updateDisplayTransactionsForSales', ensureAuthenticated, ensureCom
         }
     }
 });
+
+// Fetch displayTransactionsForSalesReturn setting
+router.get('/get-display-sales-return-transactions', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        try {
+            const userId = req.user._id;
+            const companyId = req.session.currentCompany;
+            const currentCompanyName = req.session.currentCompanyName;
+
+            // Ensure companyId and userId are valid before querying the database
+            if (!companyId || !userId) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Invalid company or user information.'
+                });
+            }
+
+            const settings = await Settings.findOne({ company: companyId, userId });
+
+            // If settings exist, return the displayTransactionsForSalesReturn setting; otherwise, return false
+            const displayTransactionsForSalesReturn = settings ? settings.displayTransactionsForSalesReturn : false;
+
+            res.json({
+                success: true,
+                data: {
+                    displayTransactionsForSalesReturn,
+                    currentCompanyName,
+                    company: companyId,
+                    user: {
+                        _id: req.user._id,
+                        name: req.user.name,
+                        email: req.user.email,
+                        isAdmin: req.user.isAdmin,
+                        role: req.user.role
+                    },
+                    isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
+                }
+            });
+        } catch (error) {
+            console.error('Error fetching display transactions setting:', error);
+            res.status(500).json({
+                success: false,
+                error: 'Internal Server Error',
+                message: error.message
+            });
+        }
+    }
+});
+// Update displayTransactions setting for sales return
+router.post('/updateDisplayTransactionsForSalesReturn', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        try {
+            const { displayTransactionsForSalesReturn } = req.body;
+            const userId = req.user._id;
+            const companyId = req.session.currentCompany;
+
+            // Validate input
+            if (displayTransactionsForSalesReturn === undefined) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'displayTransactionsForSalesReturn is required in request body'
+                });
+            }
+
+            if (!companyId || !userId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Company ID and User ID are required'
+                });
+            }
+
+            const company = await Company.findById(companyId).populate('fiscalYear');
+
+            // Check if fiscal year is already in the session or available in the company
+            let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+            let currentFiscalYear = null;
+
+            if (fiscalYear) {
+                // Fetch the fiscal year from the database if available in the session
+                currentFiscalYear = await FiscalYear.findById(fiscalYear);
+            }
+
+            // If no fiscal year is found in session or currentCompany, throw an error
+            if (!currentFiscalYear && company.fiscalYear) {
+                currentFiscalYear = company.fiscalYear;
+
+                // Set the fiscal year in the session for future requests
+                req.session.currentFiscalYear = {
+                    id: currentFiscalYear._id.toString(),
+                    startDate: currentFiscalYear.startDate,
+                    endDate: currentFiscalYear.endDate,
+                    name: currentFiscalYear.name,
+                    dateFormat: currentFiscalYear.dateFormat,
+                    isActive: currentFiscalYear.isActive
+                };
+
+                // Assign fiscal year ID for use
+                fiscalYear = req.session.currentFiscalYear.id;
+            }
+
+            if (!fiscalYear) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'No fiscal year found in session or company.'
+                });
+            }
+
+            // Find and update the settings
+            const updatedSettings = await Settings.findOneAndUpdate(
+                { company: companyId, userId, fiscalYear: fiscalYear },
+                { displayTransactionsForSalesReturn: displayTransactionsForSalesReturn === 'on' || displayTransactionsForSalesReturn === true },
+                { upsert: true, new: true, runValidators: true }
+            );
+
+            // Return success response with updated settings
+            res.status(200).json({
+                success: true,
+                message: 'Settings updated successfully',
+                data: {
+                    displayTransactionsForSalesReturn: updatedSettings.displayTransactionsForSalesReturn,
+                    settingsId: updatedSettings._id,
+                    updatedAt: updatedSettings.updatedAt
+                }
+            });
+
+        } catch (error) {
+            console.error('Error updating settings:', error);
+            res.status(500).json({
+                success: false,
+                message: 'Internal Server Error',
+                error: process.env.NODE_ENV === 'development' ? error.message : undefined
+            });
+        }
+    } else {
+        res.status(403).json({
+            success: false,
+            message: 'Access denied. Retailer trade type required.'
+        });
+    }
+});
+
+// Transactions display settings for Purchase
+router.get('/get-display-purchase-transactions', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        try {
+            const userId = req.user._id;
+            const companyId = req.session.currentCompany;
+            const currentCompanyName = req.session.currentCompanyName;
+
+            // Ensure companyId and userId are valid before querying the database
+            if (!companyId || !userId) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Invalid company or user information.'
+                });
+            }
+
+            const company = await Company.findById(companyId).populate('fiscalYear');
+
+            // Check if fiscal year is already in the session or available in the company
+            let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+            let currentFiscalYear = null;
+
+            if (fiscalYear) {
+                // Fetch the fiscal year from the database if available in the session
+                currentFiscalYear = await FiscalYear.findById(fiscalYear);
+            }
+
+            // If no fiscal year is found in session or currentCompany, throw an error
+            if (!currentFiscalYear && company.fiscalYear) {
+                currentFiscalYear = company.fiscalYear;
+
+                // Set the fiscal year in the session for future requests
+                req.session.currentFiscalYear = {
+                    id: currentFiscalYear._id.toString(),
+                    startDate: currentFiscalYear.startDate,
+                    endDate: currentFiscalYear.endDate,
+                    name: currentFiscalYear.name,
+                    dateFormat: currentFiscalYear.dateFormat,
+                    isActive: currentFiscalYear.isActive
+                };
+
+                // Assign fiscal year ID for use
+                fiscalYear = req.session.currentFiscalYear.id;
+            }
+
+            if (!fiscalYear) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'No fiscal year found in session or company.'
+                });
+            }
+
+            const settings = await Settings.findOne({
+                company: companyId,
+                userId,
+                fiscalYear: fiscalYear
+            });
+
+            // If settings exist, return the displayTransactionsForPurchase setting; otherwise, return false
+            const displayTransactionsForPurchase = settings ? settings.displayTransactionsForPurchase : false;
+
+            res.json({
+                success: true,
+                data: {
+                    displayTransactionsForPurchase,
+                    currentCompanyName,
+                    company: companyId,
+                    fiscalYear: {
+                        id: fiscalYear,
+                        name: currentFiscalYear?.name,
+                        startDate: currentFiscalYear?.startDate,
+                        endDate: currentFiscalYear?.endDate
+                    },
+                    user: {
+                        _id: req.user._id,
+                        name: req.user.name,
+                        email: req.user.email,
+                        isAdmin: req.user.isAdmin,
+                        role: req.user.role
+                    },
+                    isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
+                }
+            });
+        } catch (error) {
+            console.error('Error fetching display transactions setting:', error);
+            res.status(500).json({
+                success: false,
+                error: 'Internal Server Error',
+                message: error.message
+            });
+        }
+    }
+});
+
+router.post('/PurchaseTransactionDisplayUpdate', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        try {
+            const { displayTransactionsForPurchase } = req.body;
+            const userId = req.user._id;
+            const companyId = req.session.currentCompany;
+
+            // Validate input
+            if (displayTransactionsForPurchase === undefined) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'displayTransactionsForPurchase is required in request body'
+                });
+            }
+
+            if (!companyId || !userId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Company ID and User ID are required'
+                });
+            }
+
+            const company = await Company.findById(companyId).populate('fiscalYear');
+
+            // Check if fiscal year is already in the session or available in the company
+            let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+            let currentFiscalYear = null;
+
+            if (fiscalYear) {
+                // Fetch the fiscal year from the database if available in the session
+                currentFiscalYear = await FiscalYear.findById(fiscalYear);
+            }
+
+            // If no fiscal year is found in session or currentCompany, throw an error
+            if (!currentFiscalYear && company.fiscalYear) {
+                currentFiscalYear = company.fiscalYear;
+
+                // Set the fiscal year in the session for future requests
+                req.session.currentFiscalYear = {
+                    id: currentFiscalYear._id.toString(),
+                    startDate: currentFiscalYear.startDate,
+                    endDate: currentFiscalYear.endDate,
+                    name: currentFiscalYear.name,
+                    dateFormat: currentFiscalYear.dateFormat,
+                    isActive: currentFiscalYear.isActive
+                };
+
+                // Assign fiscal year ID for use
+                fiscalYear = req.session.currentFiscalYear.id;
+            }
+
+            if (!fiscalYear) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'No fiscal year found in session or company.'
+                });
+            }
+
+            // Find and update the settings
+            const updatedSettings = await Settings.findOneAndUpdate(
+                { company: companyId, userId, fiscalYear: fiscalYear },
+                {
+                    displayTransactionsForPurchase: displayTransactionsForPurchase === 'on' || displayTransactionsForPurchase === true
+                },
+                { upsert: true, new: true, runValidators: true }
+            );
+
+            // Return success response with updated settings
+            res.status(200).json({
+                success: true,
+                message: 'Settings updated successfully',
+                data: {
+                    displayTransactionsForPurchase: updatedSettings.displayTransactionsForPurchase,
+                    settingsId: updatedSettings._id,
+                    updatedAt: updatedSettings.updatedAt,
+                    fiscalYear: {
+                        id: fiscalYear,
+                        name: currentFiscalYear?.name
+                    }
+                }
+            });
+
+        } catch (error) {
+            console.error('Error updating settings:', error);
+            res.status(500).json({
+                success: false,
+                message: 'Internal Server Error',
+                error: process.env.NODE_ENV === 'development' ? error.message : undefined
+            });
+        }
+    } else {
+        res.status(403).json({
+            success: false,
+            message: 'Access denied. Retailer trade type required.'
+        });
+    }
+});
+
 module.exports = router;

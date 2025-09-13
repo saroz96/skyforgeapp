@@ -210,7 +210,7 @@ const UserList = () => {
                                     </div>
                                 </div>
                                 <Link 
-                                    to="/api/auth/admin/create-user/new" 
+                                    to="/auth/admin/create-user/new" 
                                     className="btn btn-primary d-flex align-items-center"
                                 >
                                     <FaUserPlus className="me-2" />
@@ -233,7 +233,7 @@ const UserList = () => {
                                         'There are currently no users in the system'}
                                 </p>
                                 <Link 
-                                    to="/api/auth/admin/create-user/new" 
+                                    to="/auth/admin/create-user/new" 
                                     className="btn btn-primary"
                                 >
                                     <FaUserPlus className="me-2" />
@@ -359,7 +359,7 @@ const UserList = () => {
                                                                 overlay={renderTooltip('View User')}
                                                             >
                                                                 <Link 
-                                                                    to={`/api/auth/users/view/${user.id}`} 
+                                                                    to={`/auth/users/view/${user.id}`} 
                                                                     className="btn btn-sm btn-outline-primary"
                                                                 >
                                                                     <FaEye />
@@ -370,7 +370,7 @@ const UserList = () => {
                                                                 overlay={renderTooltip('Permissions')}
                                                             >
                                                                 <Link
-                                                                    to={`/api/auth/admin/users/user-permissions/${user.id}`}
+                                                                    to={`/auth/admin/users/user-permissions/${user.id}`}
                                                                     className="btn btn-sm btn-outline-primary"
                                                                 >
                                                                     <FaLock />
@@ -430,7 +430,7 @@ const UserList = () => {
                                             <span className="fw-semibold">{users.length}</span> user{users.length !== 1 ? 's' : ''}
                                         </div>
                                         <Link 
-                                            to="/api/auth/admin/create-user/new" 
+                                            to="/auth/admin/create-user/new" 
                                             className="btn btn-outline-primary btn-sm"
                                         >
                                             <FaUserPlus className="me-2" />

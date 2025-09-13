@@ -7,6 +7,7 @@ import Header from '../Header';
 import NotificationToast from '../../NotificationToast';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const EditSalesQuotation = () => {
     const { id } = useParams();
@@ -45,7 +46,7 @@ const EditSalesQuotation = () => {
         vatPercentage: 13,
         items: []
     });
-
+    const [showProductModal, setShowProductModal] = useState(false);
     const [items, setItems] = useState([]);
     const [allItems, setAllItems] = useState([]);
     const [accounts, setAccounts] = useState([]);
@@ -75,6 +76,20 @@ const EditSalesQuotation = () => {
         });
         setFilteredItems(filtered);
     }, [formData.isVatExempt, allItems]);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     useEffect(() => {
         const fetchSalesQuotationData = async () => {
@@ -1390,6 +1405,11 @@ const EditSalesQuotation = () => {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
             )}
 
             <NotificationToast

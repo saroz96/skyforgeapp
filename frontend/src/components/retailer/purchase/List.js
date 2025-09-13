@@ -9,11 +9,12 @@ import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/noDateIcon.css'
 import '../../../stylesheet/loader.css';
 import Loader from '../../Loader';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const PurchaseBillsList = () => {
     const currentNepaliDate = new NepaliDate().format('YYYY-MM-DD');
     const currentEnglishDate = new Date().toISOString().split('T')[0];
-
+    const [showProductModal, setShowProductModal] = useState(false);
     const { draftSave, setDraftSave, clearDraft } = usePageNotRefreshContext();
 
     const [company, setCompany] = useState({
@@ -241,6 +242,20 @@ const PurchaseBillsList = () => {
         }
     }, [selectedRowIndex, filteredBills]);
 
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
+
     const handleDateChange = (e) => {
         const { name, value } = e.target;
         setData(prev => ({ ...prev, [name]: value }));
@@ -269,7 +284,7 @@ const PurchaseBillsList = () => {
 
         const printWindow = window.open("", "_blank");
         const printHeader = `
-             <div class="print-header">
+        <div class="print-header">
             <h1>${data.currentCompanyName || 'Company Name'}</h1>
             <p>
                 ${data.currentCompany?.address || ''}-${data.currentCompany?.ward || ''}, ${data.currentCompany?.city || ''},
@@ -711,6 +726,11 @@ const PurchaseBillsList = () => {
                     )}
                 </div>
             </div>
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
         </div>
     );
 };

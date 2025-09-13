@@ -97,6 +97,7 @@ const otherDefaultAccounts = [
     { name: 'Salary', groupName: 'Expenses (Indirect/Admn.)', groupType: 'Revenue Accounts', openingBalance: { amount: 0, type: 'Dr' } },
     { name: 'Salary & Bonus Payable', groupName: 'Provisions/Expenses Payable', groupType: 'Current Liabilities', openingBalance: { amount: 0, type: 'Dr' } },
     { name: 'Sales', groupName: 'Sale', groupType: 'Revenue Accounts', openingBalance: { amount: 0, type: 'Dr' } },
+    { name: 'Stock', groupName: 'Stock in hand', groupType: 'Current Assets', openingBalance: { amount: 0, type: 'Dr' } },
     { name: 'Sales Promotion Expenses', groupName: 'Expenses (Indirect/Admn.)', groupType: 'Revenue Accounts', openingBalance: { amount: 0, type: 'Dr' } },
     { name: 'Service Charges Paid', groupName: 'Expenses (Indirect/Admn.)', groupType: 'Revenue Accounts', openingBalance: { amount: 0, type: 'Dr' } },
     { name: 'Service Charges Receipts', groupName: 'Income (Indirect)', groupType: 'Revenue Accounts', openingBalance: { amount: 0, type: 'Dr' } },

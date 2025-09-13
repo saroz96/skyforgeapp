@@ -156,11 +156,11 @@ router.get('/transactions/:itemId/:accountId/:purchaseSalesType', ensureAuthenti
                 purchaseSalesType: purchaseSalesType,
                 company: companyId
             })
-                .select('date billNumber type purchaseSalesType paymentMode quantity price amount unit billId purchaseBillId')
+                .select('date billNumber type purchaseSalesType paymentMode quantity bonus price puPrice amount unit billId purchaseBillId')
                 .populate('billId', 'billNumber') // Only get billNumber
                 .populate('purchaseBillId', 'billNumber') // Only get billNumber
                 .populate('unit', 'name')
-                .sort({ date: -1 })
+                .sort({ date: -1, billNumber: -1 })
                 .limit(20)
                 .lean(); // Use lean() for faster queries
 
@@ -186,6 +186,134 @@ router.get('/transactions/:itemId/:accountId/:purchaseSalesType', ensureAuthenti
         return res.status(403).json({
             success: false,
             error: 'Access denied for this trade type'
+        });
+    }
+});
+
+router.get('/transactions/sales-by-item-account', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        const { itemId, accountId } = req.query; // Now using query parameters
+        const companyId = req.session.currentCompany;
+
+        if (!itemId || !accountId) {
+            return res.status(400).json({ 
+                success: false,
+                message: 'Both itemId and accountId are required',
+                data: null 
+            });
+        }
+
+        try {
+            const transactions = await Transaction.find({
+                item: itemId,
+                account: accountId,
+                purchaseSalesType: 'Sales',
+                company: companyId
+            })
+                .populate('billId')
+                .populate('item', 'name')
+                .populate('unit', 'name')
+                .sort({ date: -1 })
+                .limit(20);
+
+            // Check if transactions were found
+            if (transactions && transactions.length > 0) {
+                return res.status(200).json({
+                    success: true,
+                    message: 'Transactions retrieved successfully',
+                    data: {
+                        transactions: transactions,
+                        count: transactions.length
+                    }
+                });
+            } else {
+                return res.status(200).json({
+                    success: true,
+                    message: 'No transactions found for the specified criteria',
+                    data: {
+                        transactions: [],
+                        count: 0
+                    }
+                });
+            }
+        } catch (err) {
+            console.error('Error fetching sales transactions:', err);
+            return res.status(500).json({ 
+                success: false,
+                message: 'Internal server error',
+                data: null,
+                error: process.env.NODE_ENV === 'development' ? err.message : undefined
+            });
+        }
+    } else {
+        return res.status(403).json({ 
+            success: false,
+            message: 'Access denied for this trade type',
+            data: null 
+        });
+    }
+});
+
+router.get('/transactions/purchase-by-item-account', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
+    if (req.tradeType === 'retailer') {
+        const { itemId, accountId } = req.query; // Now using query parameters
+        const companyId = req.session.currentCompany;
+
+        if (!itemId || !accountId) {
+            return res.status(400).json({ 
+                success: false,
+                message: 'Both itemId and accountId are required',
+                data: null 
+            });
+        }
+
+        try {
+            const transactions = await Transaction.find({
+                item: itemId,
+                account: accountId,
+                purchaseSalesType: 'Purchase',
+                company: companyId
+            })
+                .populate('purchaseBillId')
+                .populate('item', 'name')
+                .populate('unit', 'name')
+                .sort({ date: -1 })
+                .limit(20);
+
+            // Check if transactions were found
+            if (transactions && transactions.length > 0) {
+                return res.status(200).json({
+                    success: true,
+                    message: 'Purchase transactions retrieved successfully',
+                    data: {
+                        transactions: transactions,
+                        count: transactions.length
+                    }
+                });
+            } else {
+                return res.status(200).json({
+                    success: true,
+                    message: 'No purchase transactions found for the specified criteria',
+                    data: {
+                        transactions: [],
+                        count: 0
+                    }
+                });
+            }
+        } catch (err) {
+            console.error('Error fetching purchase transactions:', err);
+            return res.status(500).json({ 
+                success: false,
+                message: 'Internal server error',
+                data: null,
+                error: process.env.NODE_ENV === 'development' ? err.message : undefined
+            });
+        }
+    } else {
+        return res.status(403).json({ 
+            success: false,
+            message: 'Access denied for this trade type',
+            data: null 
         });
     }
 });

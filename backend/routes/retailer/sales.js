@@ -1363,9 +1363,11 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
         }
 
         const correctTotalAmount = newBill.totalAmount;
+
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
             const product = await Item.findById(item.item).session(session);
+            if (!product) continue;
             const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
             const itemDiscountPercentage = discount;
             const itemDiscountAmount = (itemTotal * discount) / 100;
@@ -1375,8 +1377,8 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
                 item: product,
                 account: accountId,
                 billNumber: billNumber,
-                quantity: items.reduce((sum, item) => sum + item.quantity, 0),
-                price: items[0].price,
+                quantity: item.quantity,
+                price: item.price,
                 puPrice: item.puPrice,
                 netPuPrice: item.netPuPrice,
                 discountPercentagePerItem: itemDiscountPercentage,
@@ -3294,6 +3296,7 @@ router.post('/cash-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySe
                 const item = items[i];
                 const product = await Item.findById(item.item).session(session);
                 // Calculate item's share of the discount
+                 if (!product) continue; // Skip if product not found
                 const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
                 const itemDiscountPercentage = discount; // Same percentage for all items
                 const itemDiscountAmount = (itemTotal * discount) / 100;
@@ -3304,9 +3307,9 @@ router.post('/cash-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySe
                     item: product,
                     cashAccount: cashAccount,
                     billNumber: billNumber,
-                    quantity: items.reduce((sum, item) => sum + item.quantity, 0), // Total quantity
-                    price: items[0].price, // Assuming same price for all items
-                    unit: items[0].unit, // Assuming same unit for all items
+                    quantity: item.quantity, // Total quantity
+                    price: item.price, // Assuming same price for all items
+                    unit: item.unit, // Assuming same unit for all items
                     netPuPrice: item.netPuPrice,
                     discountPercentagePerItem: itemDiscountPercentage,
                     discountAmountPerItem: itemDiscountAmount,
@@ -5375,28 +5378,6 @@ router.get('/statement', isLoggedIn, ensureAuthenticated, ensureCompanySelected,
                 transactionBasedGroups.includes(account.companyGroups.name);
 
             let openingBalance = 0;
-
-            // // Calculate opening balance
-            // if (isTransactionBased) {
-            //     if (paymentMode !== 'cash') {
-            //         const transactionsBeforeFromDate = await Transaction.find({
-            //             ...query,
-            //             date: { $lt: fromDate }
-            //         }).sort({ date: 1 });
-
-            //         openingBalance = account.initialOpeningBalance.type === 'Dr'
-            //             ? account.initialOpeningBalance.amount
-            //             : -account.initialOpeningBalance.amount;
-
-            //         transactionsBeforeFromDate.forEach(tx => {
-            //             openingBalance += (tx.debit || 0) - (tx.credit || 0);
-            //         });
-            //     }
-            // } else {
-            //     openingBalance = account.openingBalance.type === 'Dr'
-            //         ? account.openingBalance.amount
-            //         : -account.openingBalance.amount;
-            // }
 
             // Calculate opening balance
             if (isTransactionBased) {

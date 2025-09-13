@@ -8,6 +8,7 @@ import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/retailer/salesQuotation/List.css';
 import '../../../stylesheet/noDateIcon.css'
 import Loader from '../../Loader';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const SalesQuotationList = () => {
     const currentNepaliDate = new NepaliDate().format('YYYY-MM-DD');
@@ -35,6 +36,8 @@ const SalesQuotationList = () => {
             toDate: company.dateFormat === 'nepali' ? currentNepaliDate : currentEnglishDate
         };
     });
+
+    const [showProductModal, setShowProductModal] = useState(false);
 
     // Fetch company and fiscal year info when component mounts
     useEffect(() => {
@@ -158,6 +161,20 @@ const SalesQuotationList = () => {
         // Reset selected row when filters change
         setSelectedRowIndex(0);
     }, [data.salesQuotations, searchQuery, paymentModeFilter]);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     // Calculate totals when filtered quotations change
     useEffect(() => {
@@ -713,6 +730,11 @@ const SalesQuotationList = () => {
                     )}
                 </div>
             </div>
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
         </div>
     );
 };

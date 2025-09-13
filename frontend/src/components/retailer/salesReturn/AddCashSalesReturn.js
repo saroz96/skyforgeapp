@@ -8,6 +8,7 @@ import '../../../stylesheet/retailer/salesReturn/AddCashSalesReturn.css';
 import NotificationToast from '../../NotificationToast';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const AddCashSalesReturn = () => {
     const navigate = useNavigate();
@@ -57,6 +58,7 @@ const AddCashSalesReturn = () => {
     const itemDropdownRef = useRef(null);
     const [currentFocus, setCurrentFocus] = useState(0);
     const [isFirstLoad, setIsFirstLoad] = useState(true);
+    const [showProductModal, setShowProductModal] = useState(false);
 
     const api = axios.create({
         baseURL: process.env.REACT_APP_API_BASE_URL,
@@ -64,7 +66,7 @@ const AddCashSalesReturn = () => {
     });
 
     const [company, setCompany] = useState({
-        dateFormat: 'english',
+        dateFormat: 'nepali',
         vatEnabled: true,
         fiscalYear: {}
     });
@@ -111,6 +113,20 @@ const AddCashSalesReturn = () => {
             return () => clearTimeout(timer);
         }
     }, [isInitialDataLoaded, company.dateFormat]);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     useEffect(() => {
         calculateTotal();
@@ -1527,6 +1543,11 @@ const AddCashSalesReturn = () => {
                     </div>
                 )
             }
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
+            )}
 
             <NotificationToast
                 show={notification.show}

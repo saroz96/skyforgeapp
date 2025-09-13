@@ -359,7 +359,7 @@ export const PageNotRefreshProvider = ({ children }) => {
     };
     //==================END====================================================
 
-     //==================Stock Status Draft Saving===================
+    //==================Stock Status Draft Saving===================
     const [draftStockStatusSave, setDraftStockStatusSave] = useState(() => {
         // Only run on client-side
         if (typeof window === 'undefined') return null;
@@ -391,6 +391,41 @@ export const PageNotRefreshProvider = ({ children }) => {
     // Function to clear the draft (e.g., after submission)
     const clearDraftStockStatusSave = () => {
         setDraftStockStatusSave(null);
+    };
+    //==================END====================================================
+
+    //==================Contact Modal===================
+    const [contactDraftSave, setContactDraftSave] = useState(() => {
+        // Only run on client-side
+        if (typeof window === 'undefined') return null;
+
+        try {
+            const saved = sessionStorage.getItem('contactDraftSave');
+            return saved ? JSON.parse(saved) : null;
+        } catch (error) {
+            console.error('Failed to parse contactDraftSave from sessionStorage', error);
+            return null;
+        }
+    });
+
+    // Update sessionStorage whenever draftSave changes
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+
+        try {
+            if (contactDraftSave) {
+                sessionStorage.setItem('contactDraftSave', JSON.stringify(contactDraftSave));
+            } else {
+                sessionStorage.removeItem('contactDraftSave');
+            }
+        } catch (error) {
+            console.error('Failed to update sessionStorage', error);
+        }
+    }, [contactDraftSave]);
+
+    // Function to clear the draft (e.g., after submission)
+    const clearContactDraft = () => {
+        setContactDraftSave(null);
     };
     //==================END====================================================
 
@@ -441,6 +476,11 @@ export const PageNotRefreshProvider = ({ children }) => {
                 productDraftSave,
                 setProductDraftSave,
                 clearProductDraft,
+
+                //for contact from F4 key
+                contactDraftSave,
+                setContactDraftSave,
+                clearContactDraft,
 
                 //for existing items
                 itemsTableDraftSave,

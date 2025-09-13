@@ -30,7 +30,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/accounts')}>
+                onClick={() => handleActionClick('/retailer/accounts')}>
                 <i className="bi bi-people-fill fs-3 mb-2"></i>
                 <span className="text-wrap">Create Party</span>
               </button>
@@ -38,7 +38,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/items')}>
+                onClick={() => handleActionClick('/retailer/items')}>
                 <i className="bi bi-box-seam-fill fs-3 mb-2"></i>
                 <span className="text-wrap">Create Items</span>
               </button>
@@ -46,7 +46,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/purchase')}>
+                onClick={() => handleActionClick('/retailer/purchase')}>
                 <i className="bi bi-cart-plus-fill fs-3 mb-2"></i>
                 <span className="text-wrap">Purchase</span>
               </button>
@@ -56,7 +56,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/cash-sales')}>
+                onClick={() => handleActionClick('/retailer/cash-sales')}>
                 <i className="bi bi-cash-coin fs-3 mb-2"></i>
                 <span className="text-wrap">Cash Sales</span>
               </button>
@@ -64,7 +64,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/cash-sales/open')}>
+                onClick={() => handleActionClick('/retailer/cash-sales/open')}>
                 <i className="bi bi-cash-stack fs-3 mb-2"></i>
                 <span className="text-wrap">Cash Sales Open</span>
               </button>
@@ -72,7 +72,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/credit-sales')}>
+                onClick={() => handleActionClick('/retailer/credit-sales')}>
                 <i className="bi bi-credit-card fs-3 mb-2"></i>
                 <span className="text-wrap">Credit Sales</span>
               </button>
@@ -82,7 +82,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/credit-sales/open')}>
+                onClick={() => handleActionClick('/retailer/credit-sales/open')}>
                 <i className="bi bi-credit-card-2-front fs-3 mb-2"></i>
                 <span className="text-wrap">Credit Sales Open</span>
               </button>
@@ -90,7 +90,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/payments')}>
+                onClick={() => handleActionClick('/retailer/payments')}>
                 <i className="bi bi-arrow-up-circle fs-3 mb-2"></i>
                 <span className="text-wrap">Payment</span>
               </button>
@@ -98,7 +98,7 @@ const QuickActions = () => {
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
-                onClick={() => handleActionClick('/api/retailer/receipts')}>
+                onClick={() => handleActionClick('/retailer/receipts')}>
                 <i className="bi bi-arrow-down-circle fs-3 mb-2"></i>
                 <span className="text-wrap">Receipt</span>
               </button>

@@ -9,11 +9,23 @@ import NotificationToast from '../../NotificationToast';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const AddSalesReturn = () => {
     // const { draftSave, setDraftSave, clearDraft } = usePageNotRefreshContext();
     const { draftCreditSalesReturnSave, setDraftCreditSalesReturnSave, clearCreditSalesReturnDraft } = usePageNotRefreshContext();
     const navigate = useNavigate();
+    const [transactionSettings, setTransactionSettings] = useState({
+        displayTransactions: false,
+        displayTransactionsForPurchase: false,
+        displayTransactionsForSalesReturn: false,
+        displayTransactionsForPurchaseReturn: false
+    });
+    const [showProductModal, setShowProductModal] = useState(false);
+    const [loadingItems, setLoadingItems] = useState(new Set());
+    const continueButtonRef = useRef(null);
+    const [transactionCache, setTransactionCache] = useState(new Map());
+    const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
     const transactionDateRef = useRef(null);
     const [isInitialDataLoaded, setIsInitialDataLoaded] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -64,7 +76,7 @@ const AddSalesReturn = () => {
     });
 
     const [company, setCompany] = useState({
-        dateFormat: 'english',
+        dateFormat: 'nepali',
         vatEnabled: true,
         fiscalYear: {}
     });
@@ -85,6 +97,20 @@ const AddSalesReturn = () => {
             });
         }
     }, [formData, items, accounts, setDraftCreditSalesReturnSave]);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
 
     useEffect(() => {
         const fetchInitialData = async () => {
@@ -141,6 +167,32 @@ const AddSalesReturn = () => {
         }
     }, [formData.isVatExempt, allItems]);
 
+    useEffect(() => {
+        const fetchTransactionSettings = async () => {
+            try {
+                const response = await api.get('/api/retailer/get-display-sales-return-transactions');
+                if (response.data.success) {
+                    setTransactionSettings(response.data.data);
+                }
+            } catch (error) {
+                console.error('Error fetching transaction settings:', error);
+            }
+        };
+        fetchTransactionSettings();
+    }, []);
+
+    // Add this useEffect to handle modal focus
+    useEffect(() => {
+        if (showTransactionModal && continueButtonRef.current) {
+            // Small timeout to ensure modal is fully rendered
+            const timer = setTimeout(() => {
+                continueButtonRef.current.focus();
+            }, 100);
+
+            return () => clearTimeout(timer);
+        }
+    }, [showTransactionModal]);
+
     const handleAccountSearch = (e) => {
         const searchText = e.target.value.toLowerCase();
         const filtered = accounts.filter(account =>
@@ -189,7 +241,80 @@ const AddSalesReturn = () => {
         setFilteredItems(filtered);
     };
 
-    const addItemToBill = (item) => {
+    // const addItemToBill = async (item) => {
+    //     const newItem = {
+    //         item: item._id,
+    //         uniqueNumber: item.uniqueNumber || 'N/A',
+    //         hscode: item.hscode,
+    //         name: item.name,
+    //         batchNumber: 'XXX',
+    //         expiryDate: getDefaultExpiryDate(),
+    //         quantity: 0,
+    //         unit: item.unit,
+    //         price: item.latestPrice,
+    //         amount: 0,
+    //         vatStatus: item.vatStatus
+    //     };
+
+    //     setItems([...items, newItem]);
+    //     setShowItemDropdown(false);
+    //     itemSearchRef.current.value = '';
+
+    //     // Update the transaction fetching part
+    //     if (transactionSettings.displayTransactions && formData.accountId) {
+    //         const cacheKey = `${item._id}-${formData.accountId}`;
+
+    //         // Check cache first
+    //         if (transactionCache.has(cacheKey)) {
+    //             const cachedTransactions = transactionCache.get(cacheKey);
+    //             if (cachedTransactions.length > 0) {
+    //                 setTransactions(cachedTransactions);
+    //                 setShowTransactionModal(true);
+    //                 return;
+    //             }
+    //         }
+
+    //         try {
+    //             setIsLoadingTransactions(true);
+
+    //             const controller = new AbortController();
+    //             const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+    //             const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`, {
+    //                 signal: controller.signal
+    //             });
+
+    //             clearTimeout(timeoutId);
+
+    //             if (response.data.success) {
+    //                 setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+
+    //                 if (response.data.data.transactions.length > 0) {
+    //                     setTransactions(response.data.data.transactions);
+    //                     setShowTransactionModal(true);
+    //                     return;
+    //                 }
+    //             }
+    //         } catch (error) {
+    //             if (error.name !== 'AbortError') {
+    //                 console.error('Error fetching transactions:', error);
+    //             }
+    //         } finally {
+    //             setIsLoadingTransactions(false);
+    //         }
+    //     }
+
+    //     setTimeout(() => {
+    //         const newItemIndex = items.length;
+    //         const batchNumberInput = document.getElementById(`batchNumber-${newItemIndex}`);
+    //         if (batchNumberInput) {
+    //             batchNumberInput.focus();
+    //             batchNumberInput.select();
+    //         }
+    //     }, 100);
+    // };
+
+    const addItemToBill = async (item) => {
         const newItem = {
             item: item._id,
             uniqueNumber: item.uniqueNumber || 'N/A',
@@ -204,12 +329,58 @@ const AddSalesReturn = () => {
             vatStatus: item.vatStatus
         };
 
-        setItems([...items, newItem]);
+        const updatedItems = [...items, newItem];
+        setItems(updatedItems);
         setShowItemDropdown(false);
         itemSearchRef.current.value = '';
 
+        // Update the transaction fetching part
+        if (transactionSettings.displayTransactionsForSalesReturn && formData.accountId) {
+            const cacheKey = `${item._id}-${formData.accountId}`;
+
+            // Check cache first
+            if (transactionCache.has(cacheKey)) {
+                const cachedTransactions = transactionCache.get(cacheKey);
+                if (cachedTransactions.length > 0) {
+                    setTransactions(cachedTransactions);
+                    setShowTransactionModal(true);
+                    return; // Exit early to prevent focusing on quantity
+                }
+            }
+
+            try {
+                setIsLoadingTransactions(true);
+
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+                const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`, {
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeoutId);
+
+                if (response.data.success) {
+                    setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+
+                    if (response.data.data.transactions.length > 0) {
+                        setTransactions(response.data.data.transactions);
+                        setShowTransactionModal(true);
+                        return; // Exit early to prevent focusing on quantity
+                    }
+                }
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    console.error('Error fetching transactions:', error);
+                }
+            } finally {
+                setIsLoadingTransactions(false);
+            }
+        }
+
+        // Only focus on quantity if no transactions are shown
         setTimeout(() => {
-            const newItemIndex = items.length;
+            const newItemIndex = updatedItems.length - 1;
             const batchNumberInput = document.getElementById(`batchNumber-${newItemIndex}`);
             if (batchNumberInput) {
                 batchNumberInput.focus();
@@ -338,15 +509,58 @@ const AddSalesReturn = () => {
         });
     };
 
+    // Update the fetch function
     const fetchLastTransactions = async (itemId) => {
+        if (!formData.accountId) {
+            setNotification({
+                show: true,
+                message: 'Please select an account first',
+                type: 'error'
+            });
+            return;
+        }
+
+        setLoadingItems(prev => new Set(prev).add(itemId));
+        setIsLoadingTransactions(true);
+
         try {
-            const response = await api.get(`/api/retailer/transactions/${itemId}/${formData.accountId}/sales`);
-            setTransactions(response.data);
-            setShowTransactionModal(true);
+            const cacheKey = `${itemId}-${formData.accountId}`;
+
+            if (transactionCache.has(cacheKey)) {
+                const cachedTransactions = transactionCache.get(cacheKey);
+                setTransactions(cachedTransactions);
+                setShowTransactionModal(true);
+                return;
+            }
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+            const response = await api.get(`/api/retailer/transactions/${itemId}/${formData.accountId}/Sales`, {
+                signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+
+            if (response.data.success) {
+                setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+                setTransactions(response.data.data.transactions);
+                setShowTransactionModal(true);
+            }
         } catch (error) {
-            console.error('Error fetching transactions:', error);
+            if (error.name !== 'AbortError') {
+                console.error('Error fetching transactions:', error);
+            }
+        } finally {
+            setLoadingItems(prev => {
+                const newSet = new Set(prev);
+                newSet.delete(itemId);
+                return newSet;
+            });
+            setIsLoadingTransactions(false);
         }
     };
+
 
     const resetForm = async () => {
         try {
@@ -509,6 +723,39 @@ const AddSalesReturn = () => {
             }
         }
     };
+
+    const handleTransactionModalClose = () => {
+        setShowTransactionModal(false);
+
+        // Focus on quantity field of the last added item
+        setTimeout(() => {
+            if (items.length > 0) {
+                const quantityInput = document.getElementById(`quantity-${items.length - 1}`);
+                if (quantityInput) {
+                    quantityInput.focus();
+                    quantityInput.select();
+                }
+            }
+        }, 100);
+    };
+
+    useEffect(() => {
+        const handleGlobalKeyDown = (e) => {
+            if (showTransactionModal) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleTransactionModalClose();
+                }
+            }
+        };
+
+        document.addEventListener('keydown', handleGlobalKeyDown);
+
+        return () => {
+            document.removeEventListener('keydown', handleGlobalKeyDown);
+        };
+    }, [showTransactionModal, handleTransactionModalClose]);
+
 
     return (
         <div className="container-fluid">
@@ -918,13 +1165,29 @@ const AddSalesReturn = () => {
                                             </td>
                                             <td className="item-amount">{item.amount}</td>
                                             <td className="align-middle">
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-sm btn-danger"
-                                                    onClick={() => removeItem(index)}
-                                                >
-                                                    <i className="bi bi-trash"></i>
-                                                </button>
+                                                <div className="d-flex gap-2">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-info"
+                                                        onClick={() => fetchLastTransactions(item.item)}
+                                                        title="View last transactions"
+                                                        disabled={isLoadingTransactions}
+                                                    >
+                                                        {isLoadingTransactions ? (
+                                                            <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" style={{ width: "14px", height: "14px" }}></span>
+                                                        ) : (
+                                                            <i className="bi bi-clock-history"></i>
+                                                        )}
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-danger"
+                                                        onClick={() => removeItem(index)}
+                                                    >
+                                                        <i className="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
                                             </td>
                                             <input type="hidden" name={`items[${index}][vatStatus]`} value={item.vatStatus} />
                                         </tr>
@@ -1471,67 +1734,129 @@ const AddSalesReturn = () => {
 
             {/* Transaction Modal */}
             {showTransactionModal && (
-                <div className="modal fade show" id="transactionModal" tabIndex="-1" style={{ display: 'block' }}>
+                <div className="modal fade show" id="transactionModal" tabIndex="-1" style={{ display: 'block' }} role="dialog" aria-labelledby="transactionModalLabel" aria-modal="true">
                     <div className="modal-dialog modal-xl modal-dialog-centered">
                         <div className="modal-content">
                             <div className="modal-header">
                                 <h5 className="modal-title" id="transactionModalLabel">Last Transactions</h5>
-                                <button type="button" className="close" onClick={() => setShowTransactionModal(false)}>
+                                <button
+                                    type="button"
+                                    className="close"
+                                    onClick={handleTransactionModalClose}
+                                    aria-label="Close"
+                                >
                                     <span aria-hidden="true">&times;</span>
                                 </button>
                             </div>
-                            <div className="modal-body">
-                                <div className="table-responsive">
+                            <div className="modal-body p-0">
+                                <div className="table-responsive" style={{ maxHeight: '400px', overflowY: 'auto' }}>
                                     <table className="table table-sm table-hover mb-0">
                                         <thead>
-                                            <tr className="sticky-top bg-light">
-                                                <th>S.N.</th>
-                                                <th>Date</th>
-                                                <th>Inv. No.</th>
-                                                <th>Type</th>
-                                                <th>A/c Type</th>
-                                                <th>Pay.Mode</th>
-                                                <th>Qty.</th>
-                                                <th>Unit</th>
-                                                <th>Unit Rate</th>
+                                            <tr className="sticky-top bg-light" style={{ top: 0 }}>
+                                                <th style={{ width: '5%' }}>S.N.</th>
+                                                <th style={{ width: '15%' }}>Date</th>
+                                                <th style={{ width: '15%' }}>Inv. No.</th>
+                                                <th style={{ width: '10%' }}>Type</th>
+                                                <th style={{ width: '10%' }}>A/c Type</th>
+                                                <th style={{ width: '10%' }}>Pay.Mode</th>
+                                                <th style={{ width: '10%' }}>Qty.</th>
+                                                <th style={{ width: '10%' }}>Unit</th>
+                                                <th style={{ width: '15%' }}>Rate</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {transactions.map((transaction, index) => (
-                                                <tr
-                                                    key={index}
-                                                    style={{ cursor: 'pointer' }}
-                                                    onClick={() => {
-                                                        navigate(`/bills/${transaction.billId._id}/print`);
-                                                    }}
-                                                >
-                                                    <td>{index + 1}</td>
-                                                    <td>{new Date(transaction.date).toLocaleDateString()}</td>
-                                                    <td>{transaction.billNumber}</td>
-                                                    <td>{transaction.type}</td>
-                                                    <td>{transaction.purchaseSalesType}</td>
-                                                    <td>{transaction.paymentMode}</td>
-                                                    <td>{transaction.quantity}</td>
-                                                    <td>{transaction.unit?.name || 'N/A'}</td>
-                                                    <td>Rs.{Math.round(transaction.price * 100) / 100}</td>
+                                            {transactions.length > 0 ? (
+                                                transactions.map((transaction, index) => (
+                                                    <tr
+                                                        key={index}
+                                                        style={{ cursor: 'pointer' }}
+                                                        onClick={() => {
+                                                            if (transaction.billId && transaction.billId._id) {
+                                                                navigate(`/retailer/sales/${transaction.billId._id}/print`);
+                                                            } else if (transaction.purchaseBillId && transaction.purchaseBillId._id) {
+                                                                navigate(`/bills/${transaction.purchaseBillId._id}/print`);
+                                                            }
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                if (transaction.billId && transaction.billId._id) {
+                                                                    navigate(`/bills/${transaction.billId._id}/print`);
+                                                                } else if (transaction.purchaseBillId && transaction.purchaseBillId._id) {
+                                                                    navigate(`/bills/${transaction.purchaseBillId._id}/print`);
+                                                                }
+                                                            } else if (e.key === 'Tab') {
+                                                                e.preventDefault();
+                                                                continueButtonRef.current?.focus();
+                                                            }
+                                                        }}
+                                                        tabIndex={0}
+                                                    >
+                                                        <td>{index + 1}</td>
+                                                        <td>
+                                                            {transaction.date ?
+                                                                new Date(transaction.date).toLocaleDateString() :
+                                                                'N/A'
+                                                            }
+                                                        </td>
+                                                        <td>{transaction.billNumber || 'N/A'}</td>
+                                                        <td>{transaction.type || 'N/A'}</td>
+                                                        <td>{transaction.purchaseSalesType || 'N/A'}</td>
+                                                        <td>{transaction.paymentMode || 'N/A'}</td>
+                                                        <td>{transaction.quantity || 0}</td>
+                                                        <td>{transaction.unit?.name || 'N/A'}</td>
+                                                        <td>Rs.{transaction.price ? Math.round(transaction.price * 100) / 100 : 0}</td>
+                                                    </tr>
+                                                ))
+                                            ) : (
+                                                <tr>
+                                                    <td colSpan="9" className="text-center text-muted py-3">
+                                                        No previous transactions found
+                                                    </td>
                                                 </tr>
-                                            ))}
+                                            )}
                                         </tbody>
                                     </table>
                                 </div>
+
+                                {/* Show row count information */}
+                                {transactions.length > 5 && (
+                                    <div className="text-center small text-muted mt-2">
+                                        Showing {transactions.length} transactions. Scroll to see more.
+                                    </div>
+                                )}
                             </div>
                             <div className="modal-footer">
                                 <button
+                                    ref={continueButtonRef}
                                     type="button"
-                                    className="btn btn-secondary"
-                                    onClick={() => setShowTransactionModal(false)}
+                                    className="btn btn-primary"
+                                    onClick={handleTransactionModalClose}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleTransactionModalClose();
+                                        } else if (e.key === 'Tab' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            // Loop back to first transaction row
+                                            const firstTransactionRow = document.querySelector('tbody tr');
+                                            if (firstTransactionRow) {
+                                                firstTransactionRow.focus();
+                                            }
+                                        }
+                                    }}
                                 >
-                                    Close
+                                    Continue
                                 </button>
                             </div>
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
             )}
 
             <NotificationToast

@@ -10,6 +10,7 @@ import '../../../stylesheet/retailer/sales/AddSales.css'
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
+import ProductModal from '../dashboard/modals/ProductModal';
 
 
 const AddSales = () => {
@@ -20,6 +21,13 @@ const AddSales = () => {
         displayTransactionsForSalesReturn: false,
         displayTransactionsForPurchaseReturn: false
     });
+    const [showProductModal, setShowProductModal] = useState(false);
+    const [quantityErrors, setQuantityErrors] = useState({});
+    const [stockValidation, setStockValidation] = useState({
+        itemStockMap: new Map(), // Maps item ID to total available stock
+        usedStockMap: new Map(), // Maps item ID to used quantity across all entries
+    });
+
     const continueButtonRef = useRef(null);
     const [transactionCache, setTransactionCache] = useState(new Map());
     const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
@@ -69,7 +77,7 @@ const AddSales = () => {
     const [filteredItems, setFilteredItems] = useState([]);
     const itemDropdownRef = useRef(null);
     const [company, setCompany] = useState({
-        dateFormat: 'english',
+        dateFormat: 'nepali',
         vatEnabled: true,
         fiscalYear: {}
     });
@@ -95,6 +103,69 @@ const AddSales = () => {
             });
         }
     }, [formData, items, accounts, setSalesDraftSave]);
+
+    useEffect(() => {
+        // Add F9 key handler here
+        const handF9leKeyDown = (e) => {
+            if (e.key === 'F9') {
+                e.preventDefault();
+                setShowProductModal(prev => !prev); // Toggle modal visibility
+            }
+        };
+        window.addEventListener('keydown', handF9leKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
+
+    // Update the useEffect that initializes stock maps
+    useEffect(() => {
+        if (allItems.length > 0) {
+            const newItemStockMap = new Map();
+
+            allItems.forEach(item => {
+                // Calculate total stock for each item (across all batches)
+                const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
+                newItemStockMap.set(item._id, totalStock);
+            });
+
+            setStockValidation(prev => ({
+                ...prev,
+                itemStockMap: newItemStockMap
+            }));
+
+            // Validate existing items after stock maps are initialized
+            if (items.length > 0) {
+                validateAllQuantities();
+            }
+        }
+    }, [allItems]);
+
+
+    // Add this useEffect to handle draft items when they're loaded
+    useEffect(() => {
+        if (salesDraftSave?.items && salesDraftSave.items.length > 0 && allItems.length > 0) {
+            // Validate quantities when draft items are loaded
+            setTimeout(() => {
+                validateAllQuantities();
+            }, 100);
+        }
+    }, [salesDraftSave?.items, allItems]);
+
+    // Function to calculate used stock across all items
+    const calculateUsedStock = (items) => {
+        const newUsedStockMap = new Map();
+
+        items.forEach(item => {
+            const itemId = item.item;
+            const currentUsed = newUsedStockMap.get(itemId) || 0;
+            const itemQuantity = parseFloat(item.quantity) || 0;
+
+            newUsedStockMap.set(itemId, currentUsed + itemQuantity);
+        });
+
+        return newUsedStockMap;
+    };
 
     useEffect(() => {
         const fetchInitialData = async () => {
@@ -295,6 +366,100 @@ const AddSales = () => {
     //     }, 100);
     // };
 
+    // const addItemToBill = async (item) => {
+    //     const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
+
+    //     if (totalStock === 0) {
+    //         setNotification({
+    //             show: true,
+    //             message: `Item "${item.name}" has zero stock and cannot be added to the bill.`,
+    //             type: 'error'
+    //         });
+    //         itemSearchRef.current.value = '';
+    //         itemSearchRef.current.focus();
+    //         return;
+    //     }
+
+    //     const sortedStockEntries = item.stockEntries.sort((a, b) => new Date(a.date) - new Date(b.date));
+    //     const firstStockEntry = sortedStockEntries[0] || {};
+
+    //     const newItem = {
+    //         item: item._id,
+    //         uniqueNumber: item.uniqueNumber || 'N/A',
+    //         hscode: item.hscode,
+    //         name: item.name,
+    //         category: item.category?.name || 'No Category',
+    //         batchNumber: firstStockEntry.batchNumber || '',
+    //         expiryDate: firstStockEntry.expiryDate ? new Date(firstStockEntry.expiryDate).toISOString().split('T')[0] : '',
+    //         quantity: 0,
+    //         unit: item.unit,
+    //         price: firstStockEntry.price || 0,
+    //         puPrice: firstStockEntry.puPrice || 0,
+    //         netPuPrice: firstStockEntry.netPuPrice || 0,
+    //         amount: 0,
+    //         vatStatus: item.vatStatus,
+    //         uniqueUuId: firstStockEntry.uniqueUuId
+    //     };
+
+    //     setItems([...items, newItem]);
+    //     setShowItemDropdown(false);
+    //     itemSearchRef.current.value = '';
+
+    //     // Update the transaction fetching part
+    //     if (transactionSettings.displayTransactions && formData.accountId) {
+    //         const cacheKey = `${item._id}-${formData.accountId}`;
+
+    //         // Check cache first
+    //         if (transactionCache.has(cacheKey)) {
+    //             const cachedTransactions = transactionCache.get(cacheKey);
+    //             if (cachedTransactions.length > 0) {
+    //                 setTransactions(cachedTransactions);
+    //                 setShowTransactionModal(true);
+    //                 return;
+    //             }
+    //         }
+
+    //         try {
+    //             setIsLoadingTransactions(true);
+
+    //             const controller = new AbortController();
+    //             const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 second timeout
+
+    //             const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`, {
+    //                 signal: controller.signal
+    //             });
+
+    //             clearTimeout(timeoutId);
+
+    //             if (response.data.success) {
+    //                 // Cache the results
+    //                 setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+
+    //                 if (response.data.data.transactions.length > 0) {
+    //                     setTransactions(response.data.data.transactions);
+    //                     setShowTransactionModal(true);
+    //                     return;
+    //                 }
+    //             }
+    //         } catch (error) {
+    //             if (error.name !== 'AbortError') {
+    //                 console.error('Error fetching transactions:', error);
+    //             }
+    //         } finally {
+    //             setIsLoadingTransactions(false);
+    //         }
+    //     }
+    //     // If transactions not enabled or no transactions found, focus on quantity
+    //     setTimeout(() => {
+    //         const quantityInput = document.getElementById(`quantity-${items.length}`);
+    //         if (quantityInput) {
+    //             quantityInput.focus();
+    //             quantityInput.select();
+    //         }
+    //     }, 100);
+    // };
+
+    // Update the addItemToBill function
     const addItemToBill = async (item) => {
         const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
 
@@ -322,7 +487,7 @@ const AddSales = () => {
             expiryDate: firstStockEntry.expiryDate ? new Date(firstStockEntry.expiryDate).toISOString().split('T')[0] : '',
             quantity: 0,
             unit: item.unit,
-            price: firstStockEntry.price || 0,
+            price: Math.round(firstStockEntry.price * 100) / 100 || 0,
             puPrice: firstStockEntry.puPrice || 0,
             netPuPrice: firstStockEntry.netPuPrice || 0,
             amount: 0,
@@ -330,7 +495,8 @@ const AddSales = () => {
             uniqueUuId: firstStockEntry.uniqueUuId
         };
 
-        setItems([...items, newItem]);
+        const updatedItems = [...items, newItem];
+        setItems(updatedItems);
         setShowItemDropdown(false);
         itemSearchRef.current.value = '';
 
@@ -352,7 +518,7 @@ const AddSales = () => {
                 setIsLoadingTransactions(true);
 
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 second timeout
+                const timeoutId = setTimeout(() => controller.abort(), 3000);
 
                 const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`, {
                     signal: controller.signal
@@ -361,7 +527,6 @@ const AddSales = () => {
                 clearTimeout(timeoutId);
 
                 if (response.data.success) {
-                    // Cache the results
                     setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
 
                     if (response.data.data.transactions.length > 0) {
@@ -378,9 +543,19 @@ const AddSales = () => {
                 setIsLoadingTransactions(false);
             }
         }
-        // If transactions not enabled or no transactions found, focus on quantity
+
+        // Show available stock info
+        const availableStock = stockValidation.itemStockMap.get(item._id) || 0;
+
+        setNotification({
+            show: true,
+            message: `Available stock: ${availableStock}`,
+            type: 'success'
+        });
+
+        // Focus on quantity field
         setTimeout(() => {
-            const quantityInput = document.getElementById(`quantity-${items.length}`);
+            const quantityInput = document.getElementById(`quantity-${updatedItems.length - 1}`);
             if (quantityInput) {
                 quantityInput.focus();
                 quantityInput.select();
@@ -388,11 +563,154 @@ const AddSales = () => {
         }, 100);
     };
 
+    const validateQuantity = (index, quantity, itemsToValidate = items) => {
+        const item = itemsToValidate[index];
+        if (!item) return true;
+
+        const itemId = item.item;
+        const availableStock = stockValidation.itemStockMap.get(itemId) || 0;
+
+        // If stock data is not available yet (e.g., right after page load), skip validation
+        if (availableStock === 0 && !stockValidation.itemStockMap.has(itemId)) {
+            return true;
+        }
+
+        // Calculate total used quantity for this item across all items
+        const usedStockMap = calculateUsedStock(itemsToValidate);
+        const totalUsed = usedStockMap.get(itemId) || 0;
+
+        // The quantity is valid if it doesn't exceed available stock
+        return totalUsed <= availableStock;
+    };
+
+    const getAvailableStockForDisplay = (item) => {
+        if (!item) return 0;
+        return stockValidation.itemStockMap.get(item.item) || 0;
+    };
+
+    const getRemainingStock = (item, itemsToCheck = items) => {
+        if (!item) return 0;
+        const itemId = item.item;
+        const availableStock = stockValidation.itemStockMap.get(itemId) || 0;
+        const usedStockMap = calculateUsedStock(itemsToCheck);
+        const totalUsed = usedStockMap.get(itemId) || 0;
+        return availableStock - totalUsed;
+    };
+
+
+    // const updateItemField = (index, field, value) => {
+    //     const updatedItems = [...items];
+    //     updatedItems[index][field] = value;
+
+    //     if (field === 'quantity' || field === 'price') {
+    //         updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].price).toFixed(2);
+    //     }
+
+    //     setItems(updatedItems);
+
+    //     if (formData.discountPercentage || formData.discountAmount) {
+    //         const subTotal = calculateTotal(updatedItems).subTotal;
+
+    //         if (formData.discountPercentage) {
+    //             const discountAmount = (subTotal * formData.discountPercentage) / 100;
+    //             setFormData(prev => ({
+    //                 ...prev,
+    //                 discountAmount: discountAmount.toFixed(2)
+    //             }));
+    //         } else if (formData.discountAmount) {
+    //             const discountPercentage = subTotal > 0 ? (formData.discountAmount / subTotal) * 100 : 0;
+    //             setFormData(prev => ({
+    //                 ...prev,
+    //                 discountPercentage: discountPercentage.toFixed(2)
+    //             }));
+    //         }
+    //     }
+    // };
+
+    // const updateItemField = (index, field, value) => {
+    //     const updatedItems = [...items];
+    //     updatedItems[index][field] = value;
+
+    //     if (field === 'quantity' || field === 'price') {
+    //         if (field === 'quantity') {
+    //             const item = updatedItems[index];
+    //             const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
+
+    //             // Only validate if stock data is available
+    //             if (stockValidation.batchStockMap.has(batchKey)) {
+    //                 const isValid = validateQuantity(index, value, updatedItems);
+    //                 const remainingStock = getRemainingStock(item, updatedItems);
+    //                 const availableStock = getAvailableStockForDisplay(item);
+
+    //                 if (!isValid) {
+    //                     setQuantityErrors(prev => ({
+    //                         ...prev,
+    //                         [index]: `Stock: ${availableStock} | Rem.: ${remainingStock}`
+    //                     }));
+    //                 } else {
+    //                     setQuantityErrors(prev => {
+    //                         const newErrors = { ...prev };
+    //                         delete newErrors[index];
+    //                         return newErrors;
+    //                     });
+    //                 }
+    //             }
+    //         }
+
+    //         updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].price).toFixed(2);
+    //     }
+
+    //     setItems(updatedItems);
+
+    //     if (formData.discountPercentage || formData.discountAmount) {
+    //         const subTotal = calculateTotal(updatedItems).subTotal;
+
+    //         if (formData.discountPercentage) {
+    //             const discountAmount = (subTotal * formData.discountPercentage) / 100;
+    //             setFormData(prev => ({
+    //                 ...prev,
+    //                 discountAmount: discountAmount.toFixed(2)
+    //             }));
+    //         } else if (formData.discountAmount) {
+    //             const discountPercentage = subTotal > 0 ? (formData.discountAmount / subTotal) * 100 : 0;
+    //             setFormData(prev => ({
+    //                 ...prev,
+    //                 discountPercentage: discountPercentage.toFixed(2)
+    //             }));
+    //         }
+    //     }
+    // };
+
     const updateItemField = (index, field, value) => {
         const updatedItems = [...items];
         updatedItems[index][field] = value;
 
         if (field === 'quantity' || field === 'price') {
+            if (field === 'quantity') {
+                const item = updatedItems[index];
+                const itemId = item.item;
+
+                // Only validate if stock data is available
+                if (stockValidation.itemStockMap.has(itemId)) {
+                    const isValid = validateQuantity(index, value, updatedItems);
+                    const remainingStock = getRemainingStock(item, updatedItems);
+                    const availableStock = getAvailableStockForDisplay(item);
+
+                    if (!isValid) {
+                        setQuantityErrors(prev => ({
+                            ...prev,
+                            [index]: `Stock: ${availableStock} | Rem.: ${remainingStock}`
+                        }));
+                    } else {
+                        setQuantityErrors(prev => {
+                            const newErrors = { ...prev };
+                            delete newErrors[index];
+                            return newErrors;
+                        });
+                    }
+                }
+            }
+
             updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].price).toFixed(2);
         }
 
@@ -417,9 +735,42 @@ const AddSales = () => {
         }
     };
 
+
+
+    // const removeItem = (index) => {
+    //     const updatedItems = items.filter((_, i) => i !== index);
+    //     setItems(updatedItems);
+    // };
     const removeItem = (index) => {
         const updatedItems = items.filter((_, i) => i !== index);
         setItems(updatedItems);
+
+        // Revalidate all quantities after removal
+        setTimeout(() => {
+            validateAllQuantities(updatedItems);
+        }, 0);
+    };
+
+
+    const validateAllQuantities = (itemsToValidate = items) => {
+        const newErrors = {};
+
+        itemsToValidate.forEach((item, index) => {
+            const itemId = item.item;
+
+            // Only validate if stock data is available
+            if (stockValidation.itemStockMap.has(itemId)) {
+                const isValid = validateQuantity(index, item.quantity, itemsToValidate);
+                if (!isValid) {
+                    const remainingStock = getRemainingStock(item, itemsToValidate);
+                    const availableStock = getAvailableStockForDisplay(item);
+                    newErrors[index] = `Stock: ${availableStock} | Rem.: ${remainingStock}`;
+                }
+            }
+        });
+
+        setQuantityErrors(newErrors);
+        return Object.keys(newErrors).length === 0;
     };
 
     useEffect(() => {
@@ -621,6 +972,26 @@ const AddSales = () => {
 
     const handleSubmit = async (e, print = false) => {
         e.preventDefault();
+        // Validate all quantities before submitting
+        const isValid = validateAllQuantities();
+        if (!isValid) {
+            setNotification({
+                show: true,
+                message: 'Please fix quantity errors before submitting',
+                type: 'error'
+            });
+
+            // Focus on the first error
+            const firstErrorIndex = Object.keys(quantityErrors)[0];
+            if (firstErrorIndex !== undefined) {
+                setTimeout(() => {
+                    document.getElementById(`quantity-${firstErrorIndex}`)?.focus();
+                }, 100);
+            }
+
+            return;
+        }
+
         setIsSaving(true);
 
         try {
@@ -634,7 +1005,7 @@ const AddSales = () => {
                     unit: item.unit?._id,
                     price: item.price,
                     puPrice: item.puPrice,
-                    netPuPrice: item.netPuPrice,
+                    netPuPrice: item.netPuPrice || item.puPrice,
                     vatStatus: item.vatStatus,
                     uniqueUuId: item.uniqueUuId
                 })),
@@ -1072,132 +1443,150 @@ const AddSales = () => {
                                     </tr>
                                 </thead>
                                 <tbody id="items">
-                                    {items.map((item, index) => (
-                                        <tr key={index} className={`item ${item.vatStatus === 'vatable' ? 'vatable-item' : 'non-vatable-item'}`}>
-                                            <td>{index + 1}</td>
-                                            <td>{item.uniqueNumber}</td>
-                                            <td>
-                                                <input type="hidden" name={`items[${index}][hscode]`} value={item.hscode} />
-                                                {item.hscode}
-                                            </td>
-                                            <td className="col-3">
-                                                <input type="hidden" name={`items[${index}][item]`} value={item.item} />
-                                                {item.name}
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="text"
-                                                    name={`items[${index}][batchNumber]`}
-                                                    className="form-control item-batchNumber"
-                                                    id={`batchNumber-${index}`}
-                                                    value={item.batchNumber}
-                                                    onChange={(e) => updateItemField(index, 'batchNumber', e.target.value)}
-                                                    required
-                                                    onFocus={(e) => {
-                                                        e.target.select();
-                                                    }}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            document.getElementById(`expiryDate-${index}`)?.focus();
-                                                        }
-                                                    }}
-                                                    readOnly
-                                                />
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="date"
-                                                    name={`items[${index}][expiryDate]`}
-                                                    className="form-control item-expiryDate"
-                                                    id={`expiryDate-${index}`}
-                                                    value={item.expiryDate}
-                                                    onChange={(e) => updateItemField(index, 'expiryDate', e.target.value)}
-                                                    required
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            document.getElementById(`quantity-${index}`)?.focus();
-                                                        }
-                                                    }}
-                                                    readOnly
-                                                />
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="number"
-                                                    name={`items[${index}][quantity]`}
-                                                    className="form-control item-quantity"
-                                                    id={`quantity-${index}`}
-                                                    value={item.quantity}
-                                                    onChange={(e) => updateItemField(index, 'quantity', e.target.value)}
-                                                    required
-                                                    onFocus={(e) => {
-                                                        e.target.select();
-                                                    }}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            document.getElementById(`price-${index}`)?.focus();
-                                                        }
-                                                    }}
-                                                />
-                                            </td>
-                                            <td>
-                                                {item.unit?.name}
-                                                <input type="hidden" name={`items[${index}][unit]`} value={item.unit?._id} />
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="number"
-                                                    name={`items[${index}][price]`}
-                                                    className="form-control item-price"
-                                                    id={`price-${index}`}
-                                                    value={item.price}
-                                                    onChange={(e) => updateItemField(index, 'price', e.target.value)}
-                                                    onFocus={(e) => {
-                                                        e.target.select();
-                                                    }}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            itemSearchRef.current?.focus();
-                                                        }
-                                                    }}
-                                                />
-                                            </td>
-                                            <td className="item-amount">{item.amount}</td>
-                                            <td className="align-middle">
-                                                <div className="d-flex gap-2">
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-sm btn-info"
-                                                        onClick={() => fetchLastTransactions(item.item)}
-                                                        title="View last transactions"
-                                                        disabled={isLoadingTransactions}
-                                                    >
-                                                        {isLoadingTransactions ? (
-                                                            <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" style={{ width: "14px", height: "14px" }}></span>
-                                                        ) : (
-                                                            <i className="bi bi-clock-history"></i>
-                                                        )}
-                                                    </button>
+                                    {items.map((item, index) => {
+                                        const availableStock = getAvailableStockForDisplay(item);
+                                        const remainingStock = getRemainingStock(item);
+                                        return (
+                                            <tr key={index} className={`item ${item.vatStatus === 'vatable' ? 'vatable-item' : 'non-vatable-item'}`}>
+                                                <td>{index + 1}</td>
+                                                <td>{item.uniqueNumber}</td>
+                                                <td>
+                                                    <input type="hidden" name={`items[${index}][hscode]`} value={item.hscode} />
+                                                    {item.hscode}
+                                                </td>
+                                                <td className="col-3">
+                                                    <input type="hidden" name={`items[${index}][item]`} value={item.item} />
+                                                    {item.name}
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="text"
+                                                        name={`items[${index}][batchNumber]`}
+                                                        className="form-control item-batchNumber"
+                                                        id={`batchNumber-${index}`}
+                                                        value={item.batchNumber}
+                                                        onChange={(e) => updateItemField(index, 'batchNumber', e.target.value)}
+                                                        required
+                                                        onFocus={(e) => {
+                                                            e.target.select();
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                document.getElementById(`expiryDate-${index}`)?.focus();
+                                                            }
+                                                        }}
+                                                        readOnly
+                                                    />
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="date"
+                                                        name={`items[${index}][expiryDate]`}
+                                                        className="form-control item-expiryDate"
+                                                        id={`expiryDate-${index}`}
+                                                        value={item.expiryDate}
+                                                        onChange={(e) => updateItemField(index, 'expiryDate', e.target.value)}
+                                                        required
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                document.getElementById(`quantity-${index}`)?.focus();
+                                                            }
+                                                        }}
+                                                        readOnly
+                                                    />
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="number"
+                                                        name={`items[${index}][quantity]`}
+                                                        className={`form-control item-quantity ${quantityErrors[index] ? 'is-invalid' : ''}`}
+                                                        id={`quantity-${index}`}
+                                                        value={item.quantity}
+                                                        onChange={(e) => updateItemField(index, 'quantity', e.target.value)}
+                                                        required
+                                                        min="0"
+                                                        max={availableStock}
+                                                        onFocus={(e) => {
+                                                            e.target.select();
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                // Only move to next field if quantity is valid
+                                                                if (!quantityErrors[index]) {
+                                                                    document.getElementById(`price-${index}`)?.focus();
+                                                                } else {
+                                                                    // Keep focus on quantity field if there's an error
+                                                                    e.target.focus();
+                                                                    e.target.select();
+                                                                }
+                                                            }
+                                                        }}
+                                                    />
+                                                    {quantityErrors[index] && (
+                                                        <div className="invalid-feedback d-block small">
+                                                            {quantityErrors[index]}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td>
+                                                    {item.unit?.name}
+                                                    <input type="hidden" name={`items[${index}][unit]`} value={item.unit?._id} />
+                                                </td>
+                                                <td>
+                                                    <input
+                                                        type="number"
+                                                        name={`items[${index}][price]`}
+                                                        className="form-control item-price"
+                                                        id={`price-${index}`}
+                                                        value={item.price}
+                                                        onChange={(e) => updateItemField(index, 'price', e.target.value)}
+                                                        onFocus={(e) => {
+                                                            e.target.select();
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                itemSearchRef.current?.focus();
+                                                            }
+                                                        }}
+                                                    />
+                                                </td>
+                                                <td className="item-amount">{item.amount}</td>
+                                                <td className="align-middle">
+                                                    <div className="d-flex gap-2">
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-info"
+                                                            onClick={() => fetchLastTransactions(item.item)}
+                                                            title="View last transactions"
+                                                            disabled={isLoadingTransactions}
+                                                        >
+                                                            {isLoadingTransactions ? (
+                                                                <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" style={{ width: "14px", height: "14px" }}></span>
+                                                            ) : (
+                                                                <i className="bi bi-clock-history"></i>
+                                                            )}
+                                                        </button>
 
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-sm btn-danger"
-                                                        onClick={() => removeItem(index)}
-                                                    >
-                                                        <i className="bi bi-trash"></i>
-                                                    </button>
-                                                </div>
-                                            </td>
-                                            <input type="hidden" name={`items[${index}][vatStatus]`} value={item.vatStatus} />
-                                            <input type="hidden" name={`items[${index}][puPrice]`} value={item.puPrice} />
-                                            <input type="hidden" name={`items[${index}][netPuPrice]`} value={item.netPuPrice} />
-                                            <input type="hidden" name={`items[${index}][uniqueUuId]`} value={item.uniqueUuId} />
-                                        </tr>
-                                    ))}
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-danger"
+                                                            onClick={() => removeItem(index)}
+                                                        >
+                                                            <i className="bi bi-trash"></i>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <input type="hidden" name={`items[${index}][vatStatus]`} value={item.vatStatus} />
+                                                <input type="hidden" name={`items[${index}][puPrice]`} value={item.puPrice} />
+                                                <input type="hidden" name={`items[${index}][netPuPrice]`} value={item.netPuPrice} />
+                                                <input type="hidden" name={`items[${index}][uniqueUuId]`} value={item.uniqueUuId} />
+                                            </tr>
+                                        )
+                                    })}
                                 </tbody>
                             </table>
                         </div>
@@ -1339,7 +1728,7 @@ const AddSales = () => {
                                                     <div>{item.category?.name || 'No Category'}</div>
                                                     <div>{item.stock || 0}</div>
                                                     <div>{item.unit?.name || ''}</div>
-                                                    <div>Rs.{item.stockEntries?.[0]?.price || 0}</div>
+                                                    <div>Rs.{Math.round(item.stockEntries?.[0]?.price * 100) / 100 || 0}</div>
                                                 </div>
                                             ))
                                         ) : itemSearchRef.current?.value ? (
@@ -1785,7 +2174,7 @@ const AddSales = () => {
                                                         style={{ cursor: 'pointer' }}
                                                         onClick={() => {
                                                             if (transaction.billId && transaction.billId._id) {
-                                                                navigate(`/bills/${transaction.billId._id}/print`);
+                                                                navigate(`/retailer/sales/${transaction.billId._id}/print`);
                                                             } else if (transaction.purchaseBillId && transaction.purchaseBillId._id) {
                                                                 navigate(`/bills/${transaction.purchaseBillId._id}/print`);
                                                             }
@@ -1865,6 +2254,11 @@ const AddSales = () => {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Product modal */}
+            {showProductModal && (
+                <ProductModal onClose={() => setShowProductModal(false)} />
             )}
 
             <NotificationToast

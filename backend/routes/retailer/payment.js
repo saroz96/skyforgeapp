@@ -136,6 +136,203 @@ router.get('/payments/register', isLoggedIn, ensureAuthenticated, ensureCompanyS
     }
 });
 
+// // Add this route to your backend (e.g., in your payments route file)
+// router.get('/accounts/:accountId/balance', isLoggedIn, ensureAuthenticated, async (req, res) => {
+//     try {
+//         const { accountId } = req.params;
+//         const companyId = req.session.currentCompany;
+//         const fiscalYear = req.session.currentFiscalYear?.id;
+
+//         if (!fiscalYear) {
+//             return res.status(400).json({
+//                 success: false,
+//                 error: 'No fiscal year selected'
+//             });
+//         }
+
+//         // Calculate debit and credit totals for the account
+//         const transactions = await Transaction.aggregate([
+//             {
+//                 $match: {
+//                     company: new mongoose.Types.ObjectId(companyId),
+//                     // fiscalYear: new mongoose.Types.ObjectId(fiscalYear),
+//                     account: new mongoose.Types.ObjectId(accountId),
+//                     status: 'active'
+//                 }
+//             },
+//             {
+//                 $group: {
+//                     _id: '$account',
+//                     totalDebit: { $sum: '$debit' },
+//                     totalCredit: { $sum: '$credit' }
+//                 }
+//             }
+//         ]);
+
+//         let balance = 0;
+//         let balanceType = '';
+
+//         if (transactions.length > 0) {
+//             const { totalDebit, totalCredit } = transactions[0];
+//             balance = Math.abs(totalDebit - totalCredit);
+//             balanceType = totalDebit > totalCredit ? 'Dr' : 'Cr';
+//         }
+
+//         res.json({
+//             success: true,
+//             data: {
+//                 balance,
+//                 balanceType
+//             }
+//         });
+//     } catch (error) {
+//         console.error('Error calculating account balance:', error);
+//         res.status(500).json({
+//             success: false,
+//             message: 'Internal server error',
+//             error: error.message
+//         });
+//     }
+// });
+
+// Add this route to your backend
+router.get('/accounts/:accountId/balance', isLoggedIn, ensureAuthenticated, async (req, res) => {
+    try {
+        const { accountId } = req.params;
+        const companyId = req.session.currentCompany;
+        const fiscalYear = req.session.currentFiscalYear?.id;
+
+        if (!fiscalYear) {
+            return res.status(400).json({
+                success: false,
+                error: 'No fiscal year selected'
+            });
+        }
+
+        // Fetch the account details
+        const account = await Account.findOne({
+            _id: accountId,
+            company: companyId,
+            isActive: true,
+            $or: [
+                { originalFiscalYear: fiscalYear },
+                {
+                    fiscalYear: fiscalYear,
+                    originalFiscalYear: { $lt: fiscalYear }
+                }
+            ]
+        }).populate('companyGroups', 'name').lean();
+
+        if (!account) {
+            return res.status(404).json({
+                success: false,
+                error: 'Account not found for the current fiscal year'
+            });
+        }
+
+        // Define transaction-based groups
+        const transactionBasedGroups = [
+            'Sundry Debtors',
+            'Sundry Creditors',
+            'Cash in Hand',
+            'Bank Accounts',
+            'Bank O/D Account',
+            'Duties & Taxes'
+        ];
+
+        const isTransactionBased = account.companyGroups &&
+            transactionBasedGroups.includes(account.companyGroups.name);
+
+        let openingBalance = 0;
+
+        // Calculate opening balance using the same logic as your statement
+        if (isTransactionBased) {
+            // Start with the initial opening balance from the account
+            openingBalance = account.initialOpeningBalance && account.initialOpeningBalance.type === 'Dr'
+                ? account.initialOpeningBalance.amount
+                : (account.initialOpeningBalance ? -account.initialOpeningBalance.amount : 0);
+        } else {
+            // For non-transaction based accounts, use the stored opening balance
+            openingBalance = account.openingBalance && account.openingBalance.type === 'Dr'
+                ? account.openingBalance.amount
+                : (account.openingBalance ? -account.openingBalance.amount : 0);
+        }
+
+        // Query all transactions for this account
+        const query = {
+            company: companyId,
+            isActive: true,
+            $or: [
+                { account: accountId },
+                { paymentAccount: accountId },
+                { receiptAccount: accountId },
+                { debitAccount: accountId },
+                { creditAccount: accountId },
+            ]
+        };
+
+        const allTransactions = await Transaction.find(query)
+            .sort({ date: 1, createdAt: 1 })
+            .lean();
+
+        // Use a Set to track processed transactions and avoid duplicates
+        const processedTransactions = new Set();
+        let balance = openingBalance;
+
+        // Calculate running balance from all transactions
+        allTransactions.forEach(tx => {
+            // Create a unique identifier for this transaction to avoid duplicates
+            const txIdentifier = `${tx.date}-${tx.type}-${tx.billNumber}-${tx.debit}-${tx.credit}`;
+
+            if (!processedTransactions.has(txIdentifier)) {
+                processedTransactions.add(txIdentifier);
+
+                // Determine if this transaction affects the selected account as debit or credit
+                let amount = 0;
+
+                if (tx.account && tx.account.toString() === accountId) {
+                    // Standard transaction
+                    amount = (tx.debit || 0) - (tx.credit || 0);
+                } else if (tx.paymentAccount && tx.paymentAccount.toString() === accountId) {
+                    // Payment transaction
+                    amount = -(tx.debit || 0); // Payment account is credited
+                } else if (tx.receiptAccount && tx.receiptAccount.toString() === accountId) {
+                    // Receipt transaction
+                    amount = (tx.credit || 0); // Receipt account is debited
+                } else if (tx.debitAccount && tx.debitAccount.toString() === accountId) {
+                    // Journal debit
+                    amount = (tx.debit || 0);
+                } else if (tx.creditAccount && tx.creditAccount.toString() === accountId) {
+                    // Journal credit
+                    amount = -(tx.credit || 0);
+                }
+
+                balance += amount;
+            }
+        });
+
+        // Determine balance type
+        const balanceType = balance >= 0 ? 'Dr' : 'Cr';
+        const absoluteBalance = Math.abs(balance);
+
+        res.json({
+            success: true,
+            data: {
+                balance: absoluteBalance,
+                balanceType,
+                rawBalance: balance
+            }
+        });
+    } catch (error) {
+        console.error('Error calculating account balance:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
 // Get payment form
 router.get('/payments', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
     if (req.tradeType === 'retailer') {
@@ -1674,7 +1871,7 @@ router.get('/payments/:id/print', isLoggedIn, ensureAuthenticated, ensureCompany
                     },
                     payment: {
                         ...payment,
-                        date: payment.date,
+                        date: formatDate(payment.date),
                         createdAt: formatDate(payment.createdAt),
                         updatedAt: formatDate(payment.updatedAt),
                         account: payment.account || { name: 'N/A', pan: 'N/A', address: 'N/A' },
