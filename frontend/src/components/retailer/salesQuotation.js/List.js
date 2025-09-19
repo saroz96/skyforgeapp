@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../Header';
-// import NepaliDate from 'nepali-date';
 import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/retailer/salesQuotation/List.css';
@@ -31,10 +30,30 @@ const SalesQuotationList = () => {
             company: null,
             currentFiscalYear: null,
             salesQuotations: [],
-            // fromDate: company.dateFormat === 'nepali' ? currentNepaliDate : currentEnglishDate,
             fromDate: '',
             toDate: company.dateFormat === 'nepali' ? currentNepaliDate : currentEnglishDate
         };
+    });
+
+    const [searchQuery, setSearchQuery] = useState(() => {
+        if (salesQuotationDraftSave && salesQuotationDraftSave.salesQuotationSearch) {
+            return salesQuotationDraftSave.salesQuotationSearch.searchQuery || '';
+        }
+        return '';
+    });
+
+    const [paymentModeFilter, setPaymentModeFilter] = useState(() => {
+        if (salesQuotationDraftSave && salesQuotationDraftSave.salesQuotationSearch) {
+            return salesQuotationDraftSave.salesQuotationSearch.paymentModeFilter || '';
+        }
+        return '';
+    });
+
+    const [selectedRowIndex, setSelectedRowIndex] = useState(() => {
+        if (salesQuotationDraftSave && salesQuotationDraftSave.salesQuotationSearch) {
+            return salesQuotationDraftSave.salesQuotationSearch.selectedRowIndex || 0;
+        }
+        return 0;
     });
 
     const [showProductModal, setShowProductModal] = useState(false);
@@ -79,8 +98,6 @@ const SalesQuotationList = () => {
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [paymentModeFilter, setPaymentModeFilter] = useState('');
     const [totals, setTotals] = useState({
         subTotal: 0,
         discount: 0,
@@ -89,7 +106,6 @@ const SalesQuotationList = () => {
         roundOff: 0,
         amount: 0
     });
-    const [selectedRowIndex, setSelectedRowIndex] = useState(0);
     const [filteredQuotations, setFilteredQuotations] = useState([]);
 
     const fromDateRef = useRef(null);
@@ -106,14 +122,18 @@ const SalesQuotationList = () => {
         withCredentials: true,
     });
 
+    // Save data and search state to draft context
     useEffect(() => {
-        if (data.salesQuotations.length > 0 || data.fromDate || data.toDate) {
-            setSalesQuotationDraftSave({
-                ...salesQuotationDraftSave,
-                salesQuotationData: data
-            });
-        }
-    }, [data]);
+        setSalesQuotationDraftSave({
+            ...salesQuotationDraftSave,
+            salesQuotationData: data,
+            salesQuotationSearch: {
+                searchQuery,
+                paymentModeFilter,
+                selectedRowIndex
+            }
+        });
+    }, [data, searchQuery, paymentModeFilter, selectedRowIndex]);
 
     // Fetch data when generate report is clicked
     useEffect(() => {
@@ -129,7 +149,10 @@ const SalesQuotationList = () => {
                 const response = await api.get(`/api/retailer/sales-quotation/register?${params.toString()}`);
                 setData(response.data.data);
                 setError(null);
-                setSelectedRowIndex(0); // Reset selection when new data loads
+                // Don't reset selection when new data loads if we have a saved position
+                if (!salesQuotationDraftSave?.salesQuotationSearch?.selectedRowIndex) {
+                    setSelectedRowIndex(0);
+                }
             } catch (err) {
                 setError(err.response?.data?.error || 'Failed to fetch sales quotations');
             } finally {
@@ -158,8 +181,10 @@ const SalesQuotationList = () => {
 
         setFilteredQuotations(filtered);
 
-        // Reset selected row when filters change
-        setSelectedRowIndex(0);
+        // Reset selected row when filters change, but only if we don't have a saved position
+        if (!salesQuotationDraftSave?.salesQuotationSearch?.selectedRowIndex) {
+            setSelectedRowIndex(0);
+        }
     }, [data.salesQuotations, searchQuery, paymentModeFilter]);
 
     useEffect(() => {
@@ -246,18 +271,6 @@ const SalesQuotationList = () => {
     }, [filteredQuotations, selectedRowIndex, navigate]);
 
     // Scroll to selected row
-    // useEffect(() => {
-    //     if (tableBodyRef.current && filteredQuotations.length > 0) {
-    //         const rows = tableBodyRef.current.querySelectorAll('tr');
-    //         if (rows.length > selectedRowIndex) {
-    //             rows[selectedRowIndex].scrollIntoView({
-    //                 behavior: 'smooth',
-    //                 block: 'nearest'
-    //             });
-    //         }
-    //     }
-    // }, [selectedRowIndex, filteredQuotations]);
-
     useEffect(() => {
         if (tableBodyRef.current && filteredQuotations.length > 0) {
             const rows = tableBodyRef.current.querySelectorAll('tr');
@@ -284,6 +297,14 @@ const SalesQuotationList = () => {
     const handleDateChange = (e) => {
         const { name, value } = e.target;
         setData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSearchChange = (e) => {
+        setSearchQuery(e.target.value);
+    };
+
+    const handlePaymentModeFilterChange = (e) => {
+        setPaymentModeFilter(e.target.value);
     };
 
     const handleGenerateReport = () => {
@@ -572,7 +593,7 @@ const SalesQuotationList = () => {
                                             ref={searchInputRef}
                                             placeholder="Search quotations..."
                                             value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            onChange={handleSearchChange}
                                             disabled={data.salesQuotations.length === 0}
                                             autoComplete='off'
                                         />
@@ -595,7 +616,7 @@ const SalesQuotationList = () => {
                                         id="paymentModeFilter"
                                         ref={paymentModeFilterRef}
                                         value={paymentModeFilter}
-                                        onChange={(e) => setPaymentModeFilter(e.target.value)}
+                                        onChange={handlePaymentModeFilterChange}
                                         disabled={data.salesQuotations.length === 0}
                                     >
                                         <option value="">All</option>

@@ -9,6 +9,7 @@ import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/retailer/purchase/EditPurchase.css'
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 
 const EditPurchase = () => {
@@ -418,38 +419,38 @@ const EditPurchase = () => {
         return today.toISOString().split('T')[0];
     };
 
-    const updateItemField = (index, field, value) => {
-        const updatedItems = [...formData.items];
-        updatedItems[index][field] = value;
+    // const updateItemField = (index, field, value) => {
+    //     const updatedItems = [...formData.items];
+    //     updatedItems[index][field] = value;
 
-        if (field === 'quantity' || field === 'puPrice') {
-            updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].puPrice).toFixed(2);
-        }
+    //     if (field === 'quantity' || field === 'puPrice') {
+    //         updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].puPrice).toFixed(2);
+    //     }
 
-        setFormData(prev => ({
-            ...prev,
-            items: updatedItems
-        }));
+    //     setFormData(prev => ({
+    //         ...prev,
+    //         items: updatedItems
+    //     }));
 
-        // Recalculate discounts if they have values
-        if (formData.discountPercentage || formData.discountAmount) {
-            const subTotal = calculateTotal(updatedItems).subTotal;
+    //     // Recalculate discounts if they have values
+    //     if (formData.discountPercentage || formData.discountAmount) {
+    //         const subTotal = calculateTotal(updatedItems).subTotal;
 
-            if (formData.discountPercentage) {
-                const discountAmount = (subTotal * formData.discountPercentage) / 100;
-                setFormData(prev => ({
-                    ...prev,
-                    discountAmount: discountAmount.toFixed(2)
-                }));
-            } else if (formData.discountAmount) {
-                const discountPercentage = subTotal > 0 ? (formData.discountAmount / subTotal) * 100 : 0;
-                setFormData(prev => ({
-                    ...prev,
-                    discountPercentage: discountPercentage.toFixed(2)
-                }));
-            }
-        }
-    };
+    //         if (formData.discountPercentage) {
+    //             const discountAmount = (subTotal * formData.discountPercentage) / 100;
+    //             setFormData(prev => ({
+    //                 ...prev,
+    //                 discountAmount: discountAmount.toFixed(2)
+    //             }));
+    //         } else if (formData.discountAmount) {
+    //             const discountPercentage = subTotal > 0 ? (formData.discountAmount / subTotal) * 100 : 0;
+    //             setFormData(prev => ({
+    //                 ...prev,
+    //                 discountPercentage: discountPercentage.toFixed(2)
+    //             }));
+    //         }
+    //     }
+    // };
 
     const removeItem = (index) => {
         if (formData.items.length <= 1) {
@@ -468,77 +469,264 @@ const EditPurchase = () => {
         }));
     };
 
-    const calculateTotal = (itemsToCalculate = formData.items) => {
-        let subTotal = 0;
-        let taxableAmount = 0;
-        let nonTaxableAmount = 0;
-        let totalCCAmount = 0;
-        let taxableCCAmount = 0;
-        let nonTaxableCCAmount = 0;
+    // const calculateTotal = (itemsToCalculate = formData.items) => {
+    //     let subTotal = 0;
+    //     let taxableAmount = 0;
+    //     let nonTaxableAmount = 0;
+    //     let totalCCAmount = 0;
+    //     let taxableCCAmount = 0;
+    //     let nonTaxableCCAmount = 0;
 
-        itemsToCalculate.forEach(item => {
-            subTotal += parseFloat(item.amount) || 0;
-            totalCCAmount += parseFloat(item.itemCCAmount) || 0;
+    //     itemsToCalculate.forEach(item => {
+    //         subTotal += parseFloat(item.amount) || 0;
+    //         totalCCAmount += parseFloat(item.itemCCAmount) || 0;
 
-            if (item.vatStatus === 'vatable') {
-                taxableAmount += parseFloat(item.amount) || 0;
-                taxableCCAmount += parseFloat(item.itemCCAmount) || 0;
-            } else {
-                nonTaxableAmount += parseFloat(item.amount) || 0;
-                nonTaxableCCAmount += parseFloat(item.itemCCAmount) || 0;
-            }
-        });
+    //         if (item.vatStatus === 'vatable') {
+    //             taxableAmount += parseFloat(item.amount) || 0;
+    //             taxableCCAmount += parseFloat(item.itemCCAmount) || 0;
+    //         } else {
+    //             nonTaxableAmount += parseFloat(item.amount) || 0;
+    //             nonTaxableCCAmount += parseFloat(item.itemCCAmount) || 0;
+    //         }
+    //     });
 
-        const discountPercentage = parseFloat(formData.discountPercentage) || 0;
-        const discountAmount = parseFloat(formData.discountAmount) || 0;
+    //     const discountPercentage = parseFloat(formData.discountPercentage) || 0;
+    //     const discountAmount = parseFloat(formData.discountAmount) || 0;
 
-        const discountForTaxable = (taxableAmount * discountPercentage) / 100;
-        const discountForNonTaxable = (nonTaxableAmount * discountPercentage) / 100;
+    //     const discountForTaxable = (taxableAmount * discountPercentage) / 100;
+    //     const discountForNonTaxable = (nonTaxableAmount * discountPercentage) / 100;
 
-        const finalTaxableAmount = taxableAmount - discountForTaxable + taxableCCAmount;
-        const finalNonTaxableAmount = nonTaxableAmount - discountForNonTaxable + nonTaxableCCAmount;
+    //     const finalTaxableAmount = taxableAmount - discountForTaxable + taxableCCAmount;
+    //     const finalNonTaxableAmount = nonTaxableAmount - discountForNonTaxable + nonTaxableCCAmount;
 
-        let vatAmount = 0;
-        if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
-            vatAmount = (finalTaxableAmount * formData.vatPercentage) / 100;
+    //     let vatAmount = 0;
+    //     if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
+    //         vatAmount = (finalTaxableAmount * formData.vatPercentage) / 100;
+    //     }
+
+    //     const roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
+    //     const totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount + roundOffAmount;
+
+    //     return {
+    //         subTotal,
+    //         taxableAmount: finalTaxableAmount,
+    //         nonTaxableAmount: finalNonTaxableAmount,
+    //         vatAmount,
+    //         totalAmount,
+    //         totalCCAmount
+    //     };
+    // };
+
+    // const handleDiscountPercentageChange = (e) => {
+    //     const value = parseFloat(e.target.value) || 0;
+    //     const subTotal = calculateTotal().subTotal;
+    //     const discountAmount = (subTotal * value) / 100;
+
+    //     setFormData(prev => ({
+    //         ...prev,
+    //         discountPercentage: value,
+    //         discountAmount: discountAmount.toFixed(2)
+    //     }));
+    // };
+
+    // const handleDiscountAmountChange = (e) => {
+    //     const value = parseFloat(e.target.value) || 0;
+    //     const subTotal = calculateTotal().subTotal;
+    //     const discountPercentage = subTotal > 0 ? (value / subTotal) * 100 : 0;
+
+    //     setFormData(prev => ({
+    //         ...prev,
+    //         discountAmount: value,
+    //         discountPercentage: discountPercentage.toFixed(2)
+    //     }));
+    // };
+
+    // Precision utility functions (add these at the top of the component)
+const preciseAdd = (a, b) => {
+    return parseFloat((parseFloat(a) + parseFloat(b)).toFixed(10));
+};
+
+const preciseSubtract = (a, b) => {
+    return parseFloat((parseFloat(a) - parseFloat(b)).toFixed(10));
+};
+
+const preciseMultiply = (a, b) => {
+    return parseFloat((parseFloat(a) * parseFloat(b)).toFixed(10));
+};
+
+const preciseDivide = (a, b) => {
+    return b !== 0 ? parseFloat((parseFloat(a) / parseFloat(b)).toFixed(10)) : 0;
+};
+
+const preciseRound = (value, decimals = 2) => {
+    return parseFloat(value.toFixed(decimals));
+};
+
+// Replace the calculateTotal function with this robust version
+const calculateTotal = (itemsToCalculate = formData.items) => {
+    // Initialize all amounts with proper precision
+    let subTotal = 0;
+    let taxableAmount = 0;
+    let nonTaxableAmount = 0;
+    let totalCCAmount = 0;
+    let taxableCCAmount = 0;
+    let nonTaxableCCAmount = 0;
+
+    // Calculate item amounts with proper rounding
+    itemsToCalculate.forEach(item => {
+        const itemAmount = parseFloat(item.amount) || 0;
+        const itemCCAmount = parseFloat(item.itemCCAmount) || 0;
+        
+        subTotal = preciseAdd(subTotal, itemAmount);
+        totalCCAmount = preciseAdd(totalCCAmount, itemCCAmount);
+
+        if (item.vatStatus === 'vatable') {
+            taxableAmount = preciseAdd(taxableAmount, itemAmount);
+            taxableCCAmount = preciseAdd(taxableCCAmount, itemCCAmount);
+        } else {
+            nonTaxableAmount = preciseAdd(nonTaxableAmount, itemAmount);
+            nonTaxableCCAmount = preciseAdd(nonTaxableCCAmount, itemCCAmount);
         }
+    });
 
-        const roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
-        const totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount + roundOffAmount;
+    const discountPercentage = parseFloat(formData.discountPercentage) || 0;
+    const discountAmount = parseFloat(formData.discountAmount) || 0;
 
-        return {
-            subTotal,
-            taxableAmount: finalTaxableAmount,
-            nonTaxableAmount: finalNonTaxableAmount,
-            vatAmount,
-            totalAmount,
-            totalCCAmount
-        };
+    // Calculate effective discount (prioritize discount amount if both are provided)
+    let effectiveDiscount = 0;
+    let discountForTaxable = 0;
+    let discountForNonTaxable = 0;
+
+    if (discountAmount > 0) {
+        // Use discount amount directly
+        effectiveDiscount = discountAmount;
+        
+        // Allocate discount proportionally between taxable and non-taxable amounts
+        if (subTotal > 0) {
+            const taxableRatio = preciseDivide(taxableAmount, subTotal);
+            const nonTaxableRatio = preciseDivide(nonTaxableAmount, subTotal);
+            
+            discountForTaxable = preciseMultiply(effectiveDiscount, taxableRatio);
+            discountForNonTaxable = preciseMultiply(effectiveDiscount, nonTaxableRatio);
+        }
+    } else if (discountPercentage > 0) {
+        // Use discount percentage
+        discountForTaxable = preciseMultiply(taxableAmount, preciseDivide(discountPercentage, 100));
+        discountForNonTaxable = preciseMultiply(nonTaxableAmount, preciseDivide(discountPercentage, 100));
+        effectiveDiscount = preciseAdd(discountForTaxable, discountForNonTaxable);
+    }
+
+    // Apply discount and add CC amounts
+    const finalTaxableAmount = preciseSubtract(
+        preciseAdd(taxableAmount, taxableCCAmount),
+        discountForTaxable
+    );
+    
+    const finalNonTaxableAmount = preciseSubtract(
+        preciseAdd(nonTaxableAmount, nonTaxableCCAmount),
+        discountForNonTaxable
+    );
+
+    // Calculate VAT
+    let vatAmount = 0;
+    if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
+        vatAmount = preciseMultiply(finalTaxableAmount, preciseDivide(formData.vatPercentage, 100));
+    }
+
+    // Calculate total before round-off
+    let totalBeforeRoundOff = preciseAdd(
+        preciseAdd(finalTaxableAmount, finalNonTaxableAmount),
+        vatAmount
+    );
+
+    const roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
+    const totalAmount = preciseAdd(totalBeforeRoundOff, roundOffAmount);
+
+    return {
+        subTotal: preciseRound(subTotal, 2),
+        taxableAmount: preciseRound(finalTaxableAmount, 2),
+        nonTaxableAmount: preciseRound(finalNonTaxableAmount, 2),
+        vatAmount: preciseRound(vatAmount, 2),
+        totalAmount: preciseRound(totalAmount, 2),
+        totalCCAmount: preciseRound(totalCCAmount, 2),
+        discountAmount: preciseRound(effectiveDiscount, 2),
+        roundOffAmount: preciseRound(roundOffAmount, 2)
     };
+};
 
-    const handleDiscountPercentageChange = (e) => {
-        const value = parseFloat(e.target.value) || 0;
-        const subTotal = calculateTotal().subTotal;
-        const discountAmount = (subTotal * value) / 100;
+// Replace the handleDiscountPercentageChange function
+const handleDiscountPercentageChange = (e) => {
+    const value = parseFloat(e.target.value) || 0;
+    
+    // Validate percentage range
+    const validatedValue = Math.min(Math.max(value, 0), 100);
+    
+    // Calculate discount amount based on subtotal
+    const subTotal = calculateTotal().subTotal;
+    const discountAmount = preciseMultiply(subTotal, preciseDivide(validatedValue, 100));
 
-        setFormData(prev => ({
-            ...prev,
-            discountPercentage: value,
-            discountAmount: discountAmount.toFixed(2)
-        }));
-    };
+    setFormData({
+        ...formData,
+        discountPercentage: validatedValue,
+        discountAmount: preciseRound(discountAmount, 2)
+    });
+};
 
-    const handleDiscountAmountChange = (e) => {
-        const value = parseFloat(e.target.value) || 0;
-        const subTotal = calculateTotal().subTotal;
-        const discountPercentage = subTotal > 0 ? (value / subTotal) * 100 : 0;
+// Replace the handleDiscountAmountChange function
+const handleDiscountAmountChange = (e) => {
+    const value = parseFloat(e.target.value) || 0;
+    const subTotal = calculateTotal().subTotal;
+    
+    // Validate discount amount doesn't exceed subtotal
+    const validatedValue = Math.min(Math.max(value, 0), subTotal);
+    
+    // Calculate discount percentage
+    const discountPercentage = subTotal > 0 ? 
+        preciseMultiply(preciseDivide(validatedValue, subTotal), 100) : 0;
 
-        setFormData(prev => ({
-            ...prev,
-            discountAmount: value,
-            discountPercentage: discountPercentage.toFixed(2)
-        }));
-    };
+    setFormData({
+        ...formData,
+        discountAmount: validatedValue,
+        discountPercentage: preciseRound(discountPercentage, 2)
+    });
+};
+
+// Update the updateItemField function to use precise calculations
+const updateItemField = (index, field, value) => {
+    const updatedItems = [...formData.items];
+    updatedItems[index][field] = value;
+
+    if (field === 'quantity' || field === 'puPrice') {
+        const quantity = parseFloat(updatedItems[index].quantity) || 0;
+        const puPrice = parseFloat(updatedItems[index].puPrice) || 0;
+        updatedItems[index].amount = preciseRound(preciseMultiply(quantity, puPrice), 2);
+    }
+
+    setFormData(prev => ({
+        ...prev,
+        items: updatedItems
+    }));
+
+    // Recalculate discounts if they have values
+    if (formData.discountPercentage || formData.discountAmount) {
+        const subTotal = calculateTotal(updatedItems).subTotal;
+
+        if (formData.discountPercentage) {
+            const discountAmount = preciseMultiply(subTotal, preciseDivide(formData.discountPercentage, 100));
+            setFormData(prev => ({
+                ...prev,
+                discountAmount: preciseRound(discountAmount, 2)
+            }));
+        } else if (formData.discountAmount) {
+            const discountPercentage = subTotal > 0 ? 
+                preciseMultiply(preciseDivide(formData.discountAmount, subTotal), 100) : 0;
+            setFormData(prev => ({
+                ...prev,
+                discountPercentage: preciseRound(discountPercentage, 2)
+            }));
+        }
+    }
+};
 
     const fetchLastTransactions = async (itemId) => {
         if (!formData.accountId) {
@@ -1131,6 +1319,12 @@ const EditPurchase = () => {
                                     }}
                                     readOnly
                                     required
+                                />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    compact={true}
+                                    dateFormat={company.dateFormat}
                                 />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>

@@ -44,16 +44,6 @@ module.exports = {
     },
 
     // Middleware to ensure company is selected
-    // ensureCompanySelected: function (req, res, next) {
-    //     if (req.session.currentCompany) {
-    //         res.locals.currentCompanyName = req.session.currentCompanyName;
-    //         return next();
-    //     }
-    //     req.flash('error', 'Please select a company first');
-    //     res.redirect('/select-company'); // Changed from /dashboard to avoid loop
-    // }
-
-    // Middleware to ensure company is selected
 ensureCompanySelected: function (req, res, next) {
     // Debug: Log the session data
     console.log('Session data:', {

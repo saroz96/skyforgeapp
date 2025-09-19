@@ -608,7 +608,7 @@ const Header = () => {
                       <Link to="#">Debit Note</Link>
                       <ul className="sub-menu">
                         <li className="menu-item">
-                          <Link to="/debit-note/new">Add</Link>
+                          <Link to="/retailer/debit-note">Add</Link>
                         </li>
                         {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Account' ||
                           user?.isAdmin || user?.menuPermissions?.get('debitNoteModify')) && (
@@ -619,7 +619,7 @@ const Header = () => {
                         {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Account' ||
                           user?.isAdmin || user?.menuPermissions?.get('debitNoteRegister')) && (
                             <li className="menu-item">
-                              <Link to="/debit-note/list">List</Link>
+                              <Link to="/retailer/debit-note/register">List</Link>
                             </li>
                           )}
                       </ul>

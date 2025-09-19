@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../Header';
-// import NepaliDate from 'nepali-date';
 import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import Loader from '../../Loader';
@@ -35,6 +34,27 @@ const ReceiptsList = () => {
                 isAdminOrSupervisor: false
             }
         };
+    });
+
+    const [searchQuery, setSearchQuery] = useState(() => {
+        if (draftSave && draftSave.receiptsSearch) {
+            return draftSave.receiptsSearch.searchQuery || '';
+        }
+        return '';
+    });
+
+    const [receiptAccountFilter, setReceiptAccountFilter] = useState(() => {
+        if (draftSave && draftSave.receiptsSearch) {
+            return draftSave.receiptsSearch.receiptAccountFilter || '';
+        }
+        return '';
+    });
+
+    const [selectedRowIndex, setSelectedRowIndex] = useState(() => {
+        if (draftSave && draftSave.receiptsSearch) {
+            return draftSave.receiptsSearch.selectedRowIndex || 0;
+        }
+        return 0;
     });
 
     // Fetch company and fiscal year info when component mounts
@@ -77,10 +97,7 @@ const ReceiptsList = () => {
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [receiptAccountFilter, setReceiptAccountFilter] = useState('');
     const [totalCredit, setTotalCredit] = useState(0);
-    const [selectedRowIndex, setSelectedRowIndex] = useState(0);
     const [filteredReceipts, setFilteredReceipts] = useState([]);
 
     const fromDateRef = useRef(null);
@@ -97,14 +114,18 @@ const ReceiptsList = () => {
         withCredentials: true,
     });
 
+    // Save data and search state to draft context
     useEffect(() => {
-        if (data.receipts.length > 0 || data.fromDate || data.toDate) {
-            setDraftSave({
-                ...draftSave,
-                receiptsData: data
-            });
-        }
-    }, [data]);
+        setDraftSave({
+            ...draftSave,
+            receiptsData: data,
+            receiptsSearch: {
+                searchQuery,
+                receiptAccountFilter,
+                selectedRowIndex
+            }
+        });
+    }, [data, searchQuery, receiptAccountFilter, selectedRowIndex]);
 
     // Fetch data when generate report is clicked
     useEffect(() => {
@@ -120,7 +141,10 @@ const ReceiptsList = () => {
                 const response = await api.get(`/api/retailer/receipts/register?${params.toString()}`);
                 setData(response.data.data);
                 setError(null);
-                setSelectedRowIndex(0); // Reset selection when new data loads
+                // Don't reset selection when new data loads if we have a saved position
+                if (!draftSave?.receiptsSearch?.selectedRowIndex) {
+                    setSelectedRowIndex(0);
+                }
             } catch (err) {
                 setError(err.response?.data?.error || 'Failed to fetch receipts');
             } finally {
@@ -148,8 +172,10 @@ const ReceiptsList = () => {
         });
 
         setFilteredReceipts(filtered);
-        // Reset selected row when filters change
-        setSelectedRowIndex(0);
+        // Reset selected row when filters change, but only if we don't have a saved position
+        if (!draftSave?.receiptsSearch?.selectedRowIndex) {
+            setSelectedRowIndex(0);
+        }
     }, [data.receipts, searchQuery, receiptAccountFilter]);
 
     // Calculate totals when filtered receipts change
@@ -216,6 +242,14 @@ const ReceiptsList = () => {
     const handleDateChange = (e) => {
         const { name, value } = e.target;
         setData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSearchChange = (e) => {
+        setSearchQuery(e.target.value);
+    };
+
+    const handleReceiptAccountFilterChange = (e) => {
+        setReceiptAccountFilter(e.target.value);
     };
 
     const handleGenerateReport = () => {
@@ -405,7 +439,6 @@ const ReceiptsList = () => {
 
     if (loading) return <Loader />;
 
-
     if (error) {
         return <div className="alert alert-danger text-center py-5">{error}</div>;
     }
@@ -477,7 +510,7 @@ const ReceiptsList = () => {
                                             ref={searchInputRef}
                                             placeholder="Search by voucher number, account or user..."
                                             value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            onChange={handleSearchChange}
                                             disabled={data.receipts.length === 0}
                                             autoComplete='off'
                                         />
@@ -500,7 +533,7 @@ const ReceiptsList = () => {
                                         id="receiptAccountFilter"
                                         ref={receiptAccountFilterRef}
                                         value={receiptAccountFilter}
-                                        onChange={(e) => setReceiptAccountFilter(e.target.value)}
+                                        onChange={handleReceiptAccountFilterChange}
                                         disabled={data.receipts.length === 0}
                                     >
                                         <option value="">All</option>

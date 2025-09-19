@@ -37,7 +37,7 @@ const ItemsLedger = () => {
     const itemInputRef = useRef(null);
 
     const [showItemModal, setShowItemModal] = useState(false);
-    const [items, setItems] = useState([]);
+    const [allItems, setAllItems] = useState([]);
     const [filteredItems, setFilteredItems] = useState([]);
     const [selectedItem, setSelectedItem] = useState(draftSave?.itemsLedgerData?.selectedItem || null);
     const [ledgerData, setLedgerData] = useState(draftSave?.itemsLedgerData?.ledgerData || null);
@@ -107,27 +107,30 @@ const ItemsLedger = () => {
         fetchInitialData();
     }, []);
 
+    // Fetch items when component mounts
+    useEffect(() => {
+        const fetchItems = async () => {
+            try {
+                const response = await api.get('/api/retailer/items');
+                if (response.data.success) {
+                    const sortedItems = response.data.items.sort((a, b) => a.name.localeCompare(b.name));
+                    setAllItems(sortedItems);
+                    setFilteredItems(sortedItems);
+                }
+            } catch (error) {
+                console.error('Error fetching items:', error);
+            }
+        };
+
+        fetchItems();
+    }, []);
+
     // Focus on fromDate after item selection
     useEffect(() => {
         if (selectedItem && fromDateRef.current) {
             fromDateRef.current.focus();
         }
     }, [selectedItem]);
-
-    // Fetch items for modal
-    const fetchItems = async () => {
-        try {
-            setLoading(true);
-            const response = await api.get('/api/retailer/items/search/getFetched');
-
-            setItems(response.data.data);
-            setFilteredItems(response.data.data);
-        } catch (error) {
-            console.error('Error fetching items:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     // Add this useEffect to your component
     useEffect(() => {
@@ -161,16 +164,55 @@ const ItemsLedger = () => {
     // Filter items based on search term
     useEffect(() => {
         if (searchTerm === '') {
-            setFilteredItems(items);
+            setFilteredItems(allItems);
         } else {
-            const filtered = items.filter(item =>
+            const filtered = allItems.filter(item =>
                 item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                (item.category && item.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                (item.code && item.code.toLowerCase().includes(searchTerm.toLowerCase()))
+                (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(searchTerm))
             );
             setFilteredItems(filtered);
         }
-    }, [searchTerm, items]);
+    }, [searchTerm, allItems]);
+
+    useEffect(() => {
+        if (selectedItem && fromDateRef.current) {
+            fromDateRef.current.focus();
+        }
+    }, [selectedItem]);
+
+    // Handle keyboard navigation
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            // Check if focus is inside an input or select element
+            const activeElement = document.activeElement;
+            if (activeElement.tagName === 'INPUT' || activeElement.tagName === 'SELECT') {
+                return;
+            }
+
+            if (ledgerData && ledgerData.entries && filteredEntries.length > 0) {
+                switch (e.key) {
+                    case 'ArrowUp':
+                        e.preventDefault();
+                        setSelectedRowIndex(prev => Math.max(0, prev - 1));
+                        break;
+                    case 'ArrowDown':
+                        e.preventDefault();
+                        setSelectedRowIndex(prev => Math.min(filteredEntries.length - 1, prev + 1));
+                        break;
+                    case 'Enter':
+                        if (selectedRowIndex >= 0 && selectedRowIndex < filteredEntries.length) {
+                            // Handle enter action on ledger entry if needed
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [ledgerData, selectedRowIndex]);
 
     const fetchItemLedger = async () => {
         if (!selectedItem || !data.fromDate || !data.toDate) return;
@@ -209,6 +251,152 @@ const ItemsLedger = () => {
         });
         setShowItemModal(false);
         setSearchTerm('');
+    };
+
+    const handlePrint = (filtered = false) => {
+        const entriesToPrint = filtered ? filteredEntries : ledgerData?.entries || [];
+
+        if (entriesToPrint.length === 0) {
+            alert("No data to print");
+            return;
+        }
+
+        const printWindow = window.open("", "_blank");
+        const printHeader = `
+                   <div class="print-header">
+            <h1>${ledgerData.currentCompanyName || 'Company Name'}</h1>
+            <p>
+                ${ledgerData.currentCompany?.address || ''}-${ledgerData.currentCompany?.ward || ''}, ${ledgerData.currentCompany?.city || ''},
+                TPIN: ${ledgerData.currentCompany?.pan || ''}<br>
+            </p>
+            <hr>
+        </div>
+        `;
+
+        let tableContent = `
+        <style>
+            @page {
+                size: A4 landscape;
+                margin: 10mm;
+            }
+            body { 
+                font-family: Arial, sans-serif; 
+                font-size: 10px; 
+                margin: 0;
+                padding: 10mm;
+            }
+            table { 
+                width: 100%; 
+                border-collapse: collapse; 
+                page-break-inside: auto;
+            }
+            tr { 
+                page-break-inside: avoid; 
+                page-break-after: auto; 
+            }
+            th, td { 
+                border: 1px solid #000; 
+                padding: 4px; 
+                text-align: left; 
+                white-space: nowrap;
+            }
+            th { 
+                background-color: #f2f2f2 !important; 
+                -webkit-print-color-adjust: exact; 
+            }
+            .print-header { 
+                text-align: center; 
+                margin-bottom: 15px; 
+            }
+            .nowrap {
+                white-space: nowrap;
+            }
+        </style>
+        ${printHeader}
+        <h1 style="text-align:center;text-decoration:underline;">Items Ledger: ${selectedItem?.name || ''}</h1>
+        <p style="text-align:center;">Period: ${data.fromDate} to ${data.toDate}</p>
+        <table>
+            <thead>
+                <tr>
+                    <th class="nowrap">Date</th>
+                    <th class="nowrap">Vouch/Inv.</th>
+                    <th class="nowrap">Party Name</th>
+                    <th class="nowrap">Type</th>
+                    <th class="nowrap">Qty. In</th>
+                    <th class="nowrap">Qty. Out</th>
+                    <th class="nowrap">Free</th>
+                    <th class="nowrap">Unit</th>
+                    <th class="nowrap">Rate (Rs.)</th>
+                    <th class="nowrap">Balance</th>
+                </tr>
+            </thead>
+            <tbody>
+        `;
+
+        // Add opening stock
+        tableContent += `
+          <tr className="opening-row">
+                <td><strong>${data.fromDate}</strong></td>
+                <td colSpan="1"><strong></strong></td>
+                <td colSpan="1"><strong>Opening</strong></td>
+                <td colSpan="5"><strong></strong></td>
+                <td><strong>${ledgerData?.purchasePrice || ''}</strong></td>
+                <td><strong>${ledgerData?.openingStock?.toFixed(2) || '0.00'}</strong></td>
+            </tr>
+        `;
+
+        let runningBalance = ledgerData?.openingStock || 0;
+
+        entriesToPrint.forEach(entry => {
+            tableContent += `
+            <tr>
+                <td class="nowrap">${new Date(entry.date).toLocaleDateString()}</td>
+                <td class="nowrap">${entry.billNumber || ''}</td>
+                <td class="nowrap">${entry.partyName}</td>
+                <td class="nowrap">${entry.type}</td>
+                <td class="nowrap">${entry.qtyIn || '-'}</td>
+                <td class="nowrap">${entry.qtyOut || '-'}</td>
+                <td class="nowrap">${entry.bonus || 0}</td>
+                <td class="nowrap">${entry.unit || ''}</td>
+                <td class="nowrap">${entry.price || ''}</td>
+                <td class="nowrap">${entry.balance?.toFixed(2)}</td>
+            </tr>
+            `;
+        });
+
+        // Add totals row
+        tableContent += `
+            <tr style="font-weight:bold; border-top: 2px solid #000;">
+                <td colspan="4">Totals:</td>
+                <td>${totals.qtyIn.toFixed(2)}</td>
+                <td>${totals.qtyOut.toFixed(2)}</td>
+                <td>${totals.free.toFixed(2)}</td>
+                <td></td>
+                <td></td>
+                <td>${totals.balance.toFixed(2)}</td>
+            </tr>
+            </tbody>
+        </table>
+        `;
+
+        printWindow.document.write(`
+        <html>
+            <head>
+                <title>Items Ledger: ${selectedItem?.name || ''}</title>
+            </head>
+            <body>
+                ${tableContent}
+                <script>
+                    window.onload = function() {
+                        setTimeout(function() {
+                            window.print();
+                        }, 200);
+                    };
+                <\/script>
+            </body>
+        </html>
+        `);
+        printWindow.document.close();
     };
 
     // Handle keyboard navigation in modal
@@ -281,7 +469,8 @@ const ItemsLedger = () => {
                                     type="text"
                                     placeholder="Select an item..."
                                     value={selectedItem?.name || ''}
-                                    onClick={() => setShowItemModal(true)}
+                                    autoFocus
+                                    onFocus={() => setShowItemModal(true)}
                                     readOnly
                                     ref={itemInputRef}
                                     onKeyDown={(e) => {
@@ -346,8 +535,8 @@ const ItemsLedger = () => {
                                 <div className="filter-group">
                                     <label htmlFor=""></label>
                                     <div className="action-buttons">
-                                        <Button 
-                                            variant="primary" 
+                                        <Button
+                                            variant="primary"
                                             type="submit"
                                             ref={generateReportButtonRef}
                                             id="generateReportButton"
@@ -374,6 +563,7 @@ const ItemsLedger = () => {
                                 <FormControl
                                     type="text"
                                     id="searchInput"
+                                    autoComplete='off'
                                     placeholder="Search by party name..."
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
@@ -414,17 +604,7 @@ const ItemsLedger = () => {
                             variant="secondary"
                             className="btn-action"
                             disabled={!ledgerData}
-                            onClick={() => {
-                                setSearchTerm('');
-                                setTypeFilter('');
-                            }}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    setSearchTerm('');
-                                    setTypeFilter('');
-                                }
-                            }}
+                            onClick={() => handlePrint(false)}
                         >
                             <BiPrinter className="mr-1" /> Print All
                         </Button>
@@ -432,13 +612,7 @@ const ItemsLedger = () => {
                             variant="secondary"
                             className="btn-action"
                             disabled={!ledgerData}
-                            onClick={() => window.print()}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    window.print();
-                                }
-                            }}
+                            onClick={() => handlePrint(true)}
                         >
                             <BiPrinter className="mr-1" /> Print Filtered
                         </Button>
@@ -480,10 +654,12 @@ const ItemsLedger = () => {
                                 {!loading && ledgerData && (
                                     <>
                                         <tr className="opening-row">
-                                            <td colSpan="3"><strong>Opening Stock</strong></td>
-                                            <td colSpan="5"></td>
-                                            <td><strong>{ledgerData.purchasePrice || ''}</strong></td>
-                                            <td><strong>{ledgerData.openingStock || '0.00'}</strong></td>
+                                            <td><strong>{data.fromDate}</strong></td>
+                                            <td colSpan="1"><strong></strong></td>
+                                            <td colSpan="1"><strong>Opening</strong></td>
+                                            <td colSpan="5"><strong></strong></td>
+                                            <td><strong>{ledgerData?.purchasePrice || ''}</strong></td>
+                                            <td><strong>{ledgerData?.openingStock?.toFixed(2) || '0.00'}</strong></td>
                                         </tr>
 
                                         {filteredEntries.map((entry, index) => (
@@ -499,7 +675,7 @@ const ItemsLedger = () => {
                                                 }}
                                                 tabIndex={0}
                                             >
-                                                <td>{new Date(entry.date).toLocaleDateString()}</td>
+                                                <td>{new NepaliDate(entry.date).format('YYYY-MM-DD')}</td>
                                                 <td>{entry.billNumber || ''}</td>
                                                 <td>{entry.partyName}</td>
                                                 <td className={`type-${entry.type}`}>{entry.type}</td>
@@ -534,74 +710,199 @@ const ItemsLedger = () => {
             </div>
 
             {/* Item Selection Modal */}
-            <Modal
-                show={showItemModal}
-                onHide={() => setShowItemModal(false)}
-                onShow={fetchItems}
-                size="xl"
-                centered
-                className="custom-items-modal"
-            >
-                <Modal.Header closeButton>
-                    <Modal.Title>Select an Item</Modal.Title>
-                </Modal.Header>
-                <div className="p-3 bg-white sticky-top">
-                    <FormControl
-                        type="text"
-                        placeholder="Search Item"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        onKeyDown={handleModalKeyDown}
-                        autoFocus
-                    />
-                </div>
-                <Modal.Body className="p-0">
-                    <div className="item-list-container" ref={itemListRef}>
-                        {loading && (
-                            <div className="list-group-item text-muted">Loading items...</div>
-                        )}
-
-                        {!loading && filteredItems.length === 0 && (
-                            <div className="list-group-item text-muted">No items found</div>
-                        )}
-
-                        <div className="list-group">
-                            {filteredItems.map((item, index) => (
-                                <div
-                                    key={item._id}
-                                    className={`list-group-item item-item ${index === selectedRowIndex ? 'active' : ''}`}
-                                    onClick={() => handleSelectItem(item)}
-                                    ref={index === selectedRowIndex ? selectedItemRef : null}
-                                    tabIndex={0}
+            {showItemModal && (
+                <div className="modal fade show" id="itemModal" tabIndex="-1" style={{ display: 'block' }}>
+                    <div className="modal-dialog modal-xl modal-dialog-centered">
+                        <div className="modal-content" style={{ height: '500px' }}>
+                            <div className="modal-header">
+                                <h5 className="modal-title" id="itemModalLabel">Select an Item</h5>
+                                <button type="button" className="btn-close" onClick={() => setShowItemModal(false)}></button>
+                            </div>
+                            <div className="p-3 bg-white sticky-top">
+                                <input
+                                    type="text"
+                                    id="searchItem"
+                                    className="form-control form-control-sm"
+                                    placeholder="Search Item"
+                                    autoFocus
+                                    autoComplete='off'
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
                                     onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
+                                        // Handle arrow keys and Enter in search input
+                                        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                                             e.preventDefault();
-                                            handleSelectItem(item);
-                                        } else if (e.key === 'ArrowDown') {
+                                            const firstItem = document.querySelector('.item-item');
+                                            if (firstItem) {
+                                                firstItem.focus();
+                                            }
+                                        } else if (e.key === 'Enter') {
                                             e.preventDefault();
-                                            setSelectedRowIndex(prev => Math.min(prev + 1, filteredItems.length - 1));
-                                        } else if (e.key === 'ArrowUp') {
+                                            const firstItem = document.querySelector('.item-item.active');
+                                            if (firstItem) {
+                                                const itemId = firstItem.getAttribute('data-item-id');
+                                                const item = filteredItems.length > 0
+                                                    ? filteredItems.find(i => i._id === itemId)
+                                                    : allItems.find(i => i._id === itemId);
+                                                if (item) {
+                                                    handleSelectItem(item);
+                                                }
+                                            }
+                                        } else if (e.key === 'Escape') {
                                             e.preventDefault();
-                                            setSelectedRowIndex(prev => Math.max(prev - 1, 0));
+                                            setShowItemModal(false);
                                         }
                                     }}
-                                >
-                                    <div className="d-flex justify-content-between align-items-center">
-                                        <div>
-                                            <strong>{item.name}</strong>
-                                            <div className="text-muted small">
-                                                {item.code && `Code: ${item.code}`}
-                                            </div>
-                                        </div>
-                                        <Badge bg="primary" pill>{item.category || ''}</Badge>
-                                        <strong>{item.stock?.toFixed(2) || '0.00'} {item.unit?.name || ''}</strong>
-                                    </div>
+                                    ref={itemInputRef}
+                                />
+                            </div>
+                            <div className="modal-body p-0">
+                                <div className="overflow-auto" style={{ height: 'calc(400px - 120px)' }}>
+                                    <ul id="itemList" className="list-group" ref={itemListRef}>
+                                        {allItems.length === 0 ? (
+                                            <li className="list-group-item text-center text-muted small py-2">Loading items...</li>
+                                        ) : filteredItems.length > 0 ? (
+                                            filteredItems
+                                                .sort((a, b) => a.name.localeCompare(b.name))
+                                                .map((item, index) => (
+                                                    <li
+                                                        key={item._id}
+                                                        data-item-id={item._id}
+                                                        className={`list-group-item item-item py-2 ${index === 0 ? 'active' : ''}`}
+                                                        onClick={() => handleSelectItem(item)}
+                                                        style={{ cursor: 'pointer' }}
+                                                        tabIndex={0}
+                                                        onKeyDown={(e) => {
+                                                            // Handle keyboard navigation
+                                                            if (e.key === 'ArrowDown') {
+                                                                e.preventDefault();
+                                                                const nextItem = e.target.nextElementSibling;
+                                                                if (nextItem) {
+                                                                    e.target.classList.remove('active');
+                                                                    nextItem.classList.add('active');
+                                                                    nextItem.focus();
+                                                                }
+                                                            } else if (e.key === 'ArrowUp') {
+                                                                e.preventDefault();
+                                                                const prevItem = e.target.previousElementSibling;
+                                                                if (prevItem) {
+                                                                    e.target.classList.remove('active');
+                                                                    prevItem.classList.add('active');
+                                                                    prevItem.focus();
+                                                                } else {
+                                                                    // If at top, go back to search input
+                                                                    itemInputRef.current.focus();
+                                                                }
+                                                            } else if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                handleSelectItem(item);
+                                                            } else if (e.key === 'Escape') {
+                                                                e.preventDefault();
+                                                                setShowItemModal(false);
+                                                            }
+                                                        }}
+                                                        onFocus={(e) => {
+                                                            // Remove active class from all items and add to focused one
+                                                            document.querySelectorAll('.item-item').forEach(item => {
+                                                                item.classList.remove('active');
+                                                            });
+                                                            e.target.classList.add('active');
+                                                        }}
+                                                    >
+                                                        <div className="d-flex justify-content-between align-items-center">
+                                                            <div>
+                                                                <strong>{item.uniqueNumber || 'N/A'} {item.name}</strong>
+                                                            </div>
+                                                            <div className="d-flex align-items-center gap-2">
+                                                                {item.category && `Category: ${item.category.name || item.category}`}
+                                                                <Badge bg="primary" pill>{item.unit?.name || 'N/A'}</Badge>
+                                                                <strong>{item.currentStock?.toFixed(2) || '0.00'}</strong>
+                                                            </div>
+                                                        </div>
+                                                    </li>
+                                                ))
+                                        ) : (
+                                            // If search is active and no result found
+                                            searchTerm ? (
+                                                <li className="list-group-item text-center text-muted small py-2">No items found</li>
+                                            ) : (
+                                                allItems
+                                                    .sort((a, b) => a.name.localeCompare(b.name))
+                                                    .map((item, index) => (
+                                                        <li
+                                                            key={item._id}
+                                                            data-item-id={item._id}
+                                                            className={`list-group-item item-item py-2 ${index === 0 ? 'active' : ''}`}
+                                                            onClick={() => handleSelectItem(item)}
+                                                            style={{ cursor: 'pointer' }}
+                                                            tabIndex={0}
+                                                            onKeyDown={(e) => {
+                                                                // Handle keyboard navigation
+                                                                if (e.key === 'ArrowDown') {
+                                                                    e.preventDefault();
+                                                                    const nextItem = e.target.nextElementSibling;
+                                                                    if (nextItem) {
+                                                                        e.target.classList.remove('active');
+                                                                        nextItem.classList.add('active');
+                                                                        nextItem.focus();
+                                                                    }
+                                                                } else if (e.key === 'ArrowUp') {
+                                                                    e.preventDefault();
+                                                                    const prevItem = e.target.previousElementSibling;
+                                                                    if (prevItem) {
+                                                                        e.target.classList.remove('active');
+                                                                        prevItem.classList.add('active');
+                                                                        prevItem.focus();
+                                                                    } else {
+                                                                        // If at top, go back to search input
+                                                                        itemInputRef.current.focus();
+                                                                    }
+                                                                } else if (e.key === 'Enter') {
+                                                                    e.preventDefault();
+                                                                    handleSelectItem(item);
+                                                                } else if (e.key === 'Escape') {
+                                                                    e.preventDefault();
+                                                                    setShowItemModal(false);
+                                                                }
+                                                            }}
+                                                            onFocus={(e) => {
+                                                                // Remove active class from all items and add to focused one
+                                                                document.querySelectorAll('.item-item').forEach(item => {
+                                                                    item.classList.remove('active');
+                                                                });
+                                                                e.target.classList.add('active');
+                                                            }}
+                                                        >
+                                                            <div className="d-flex justify-content-between align-items-center">
+                                                                <div>
+                                                                    <strong>{item.uniqueNumber}{item.name}</strong>
+                                                                    <div className="text-muted small">
+                                                                        {item.uniqueNumber && ` | #: ${item.uniqueNumber}`}
+                                                                        {item.category && ` | Category: ${item.category.name || item.category}`}
+                                                                    </div>
+                                                                </div>
+                                                                <div className="d-flex align-items-center gap-2">
+                                                                    <Badge bg="primary" pill>{item.unit?.name || 'N/A'}</Badge>
+                                                                    <Badge
+                                                                        bg={item.currentStock > 0 ? 'success' : 'danger'}
+                                                                        pill
+                                                                        title="Current Stock"
+                                                                    >
+                                                                        Stock: {item.currentStock?.toFixed(2) || '0.00'}
+                                                                    </Badge>
+                                                                </div>
+                                                            </div>
+                                                        </li>
+                                                    ))
+                                            )
+                                        )}
+                                    </ul>
                                 </div>
-                            ))}
+                            </div>
                         </div>
                     </div>
-                </Modal.Body>
-            </Modal>
+                </div>
+            )}
         </div>
     );
 };

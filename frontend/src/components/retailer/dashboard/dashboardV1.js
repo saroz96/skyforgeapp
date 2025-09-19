@@ -11,6 +11,7 @@ import axios from 'axios';
 import ProductModal from './modals/ProductModal';
 import ContactModal from './modals/ContactModal';
 import { Button } from 'react-bootstrap';
+import ChatbotWhatsApp from './ChatbotWhatsApp';
 
 const DashboardV1 = () => {
     const [showProductModal, setShowProductModal] = useState(false);
@@ -114,6 +115,12 @@ const DashboardV1 = () => {
                     </div>
                 </div>
             </div>
+            {/* <a href="https://wa.me/9779843714188?text=Hi%20there%2C%20I%20need%20help" target="_blank" rel="noopener">
+                Chat on WhatsApp
+            </a> */}
+
+            {/* <ChatbotWhatsApp phone="9779843714188" /> */}
+
             {/* Product modal */}
             {showProductModal && (
                 <ProductModal onClose={() => setShowProductModal(false)} />

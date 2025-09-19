@@ -33,6 +33,8 @@ const Receipt = require('../../models/retailer/Receipt');
 const JournalVoucher = require('../../models/retailer/JournalVoucher');
 const DebitNote = require('../../models/retailer/DebitNote');
 const CreditNote = require('../../models/retailer/CreditNote');
+const checkCreditLimit = require('../../middleware/checkCreditLimit');
+
 
 // Credit Sales routes
 router.get('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
@@ -356,7 +358,7 @@ router.get('/sales-register', isLoggedIn, ensureAuthenticated, ensureCompanySele
     }
 });
 
-router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, async (req, res) => {
+router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, checkCreditLimit, async (req, res) => {
     if (req.tradeType !== 'retailer') {
         return res.status(403).json({
             success: false,
@@ -1100,7 +1102,7 @@ router.get('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanyS
     }
 });
 
-router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, async (req, res) => {
+router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, checkCreditLimit, async (req, res) => {
     if (req.tradeType !== 'retailer') {
         return res.status(403).json({ error: 'Access denied for this trade type' });
     }
@@ -3296,7 +3298,7 @@ router.post('/cash-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySe
                 const item = items[i];
                 const product = await Item.findById(item.item).session(session);
                 // Calculate item's share of the discount
-                 if (!product) continue; // Skip if product not found
+                if (!product) continue; // Skip if product not found
                 const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
                 const itemDiscountPercentage = discount; // Same percentage for all items
                 const itemDiscountAmount = (itemTotal * discount) / 100;
@@ -3638,14 +3640,26 @@ router.get('/credit-sales/edit/:id', isLoggedIn, ensureAuthenticated, ensureComp
                 };
             }).sort((a, b) => a.name.localeCompare(b.name));
 
-            // Fetch accounts for the company
+            // Fetch only the required company groups: Sundry Debtors
+            const relevantGroups = await CompanyGroup.find({
+                name: { $in: ['Sundry Debtors', 'Sundry Creditors'] }
+            }).exec();
+
+            // Convert relevant group IDs to an array of ObjectIds
+            const relevantGroupIds = relevantGroups.map(group => group._id);
+
             const accounts = await Account.find({
                 company: companyId,
-                fiscalYear: fiscalYear,
-                isActive: true
-            })
-                .select('name address pan uniqueNumber')
-                .lean();
+                isActive: true,
+                $or: [
+                    { originalFiscalYear: fiscalYear }, // Created here
+                    {
+                        fiscalYear: fiscalYear,
+                        originalFiscalYear: { $lt: fiscalYear } // Migrated from older FYs
+                    }
+                ],
+                companyGroups: { $in: relevantGroupIds }
+            });
 
             // Prepare response data
             const responseData = {
@@ -5365,88 +5379,104 @@ router.get('/statement', isLoggedIn, ensureAuthenticated, ensureCompanySelected,
             }
 
             // Define transaction-based groups
-            const transactionBasedGroups = [
-                'Sundry Debtors',
-                'Sundry Creditors',
-                'Cash in Hand',
-                'Bank Accounts',
-                'Bank O/D Account',
-                'Duties & Taxes'
-            ];
+            // const transactionBasedGroups = [
+            //     'Sundry Debtors',
+            //     'Sundry Creditors',
+            //     'Cash in Hand',
+            //     'Bank Accounts',
+            //     'Bank O/D Account',
+            //     'Duties & Taxes',
+            //     'Current Assets',
+            //     'Expenses (Direct/Mfg.)',
+            //     'Expenses (Indirect/Admn.)',
+            //     'Fixed Assets',
+            //     'Income (Direct/Opr.)',
+            //     'Income (Indirect)',
+            //     'Loans & Advances',
+            //     'Profit & Loss',
+            //     'Provisions/Expenses Payable',
+            //     'Purchase',
+            //     'Reserves & Surplus',
+            //     'Sale',
+            //     'Secured Loans',
+            //     'Securities & Deposits',
+            //     'Stock in hand',
+            //     'Sundry Creditors',
+            // ];
 
-            const isTransactionBased = account.companyGroups &&
-                transactionBasedGroups.includes(account.companyGroups.name);
+            // const isTransactionBased = account.companyGroups &&
+            //     transactionBasedGroups.includes(account.companyGroups.name);
 
             let openingBalance = 0;
 
             // Calculate opening balance
-            if (isTransactionBased) {
-                // Create a query for transactions before fromDate (for opening balance)
-                const openingBalanceQuery = {
-                    company: companyId,
-                    isActive: true,
-                    $or: [
-                        { account: selectedCompany },
-                        { paymentAccount: selectedCompany },
-                        { receiptAccount: selectedCompany },
-                        { debitAccount: selectedCompany },
-                        { creditAccount: selectedCompany },
-                    ],
-                    date: { $lt: fromDate }
-                };
+            // if (isTransactionBased) {
+            // Create a query for transactions before fromDate (for opening balance)
+            const openingBalanceQuery = {
+                company: companyId,
+                isActive: true,
+                $or: [
+                    { account: selectedCompany },
+                    { paymentAccount: selectedCompany },
+                    { receiptAccount: selectedCompany },
+                    { debitAccount: selectedCompany },
+                    { creditAccount: selectedCompany },
+                ],
+                date: { $lt: fromDate }
+            };
 
-                // Don't apply payment mode filter for opening balance calculation
-                // We need ALL transactions before the from date to calculate the correct opening balance
+            // Don't apply payment mode filter for opening balance calculation
+            // We need ALL transactions before the from date to calculate the correct opening balance
 
-                const transactionsBeforeFromDate = await Transaction.find(openingBalanceQuery)
-                    .sort({ date: 1, createdAt: 1 })
-                    .lean();
+            const transactionsBeforeFromDate = await Transaction.find(openingBalanceQuery)
+                .sort({ date: 1, createdAt: 1 })
+                .lean();
 
-                // Start with the initial opening balance from the account
-                openingBalance = account.initialOpeningBalance.type === 'Dr'
-                    ? account.initialOpeningBalance.amount
-                    : -account.initialOpeningBalance.amount;
+            // Start with the initial opening balance from the account
+            openingBalance = account.initialOpeningBalance.type === 'Dr'
+                ? account.initialOpeningBalance.amount
+                : -account.initialOpeningBalance.amount;
 
-                // Use a Set to track processed transactions and avoid duplicates
-                const processedTransactions = new Set();
+            // Use a Set to track processed transactions and avoid duplicates
+            const processedTransactions = new Set();
 
-                // Calculate running balance from all transactions before fromDate
-                transactionsBeforeFromDate.forEach(tx => {
-                    // Create a unique identifier for this transaction to avoid duplicates
-                    const txIdentifier = `${tx.date}-${tx.type}-${tx.billNumber}-${tx.debit}-${tx.credit}`;
+            // Calculate running balance from all transactions before fromDate
+            transactionsBeforeFromDate.forEach(tx => {
+                // Create a unique identifier for this transaction to avoid duplicates
+                const txIdentifier = `${tx.date}-${tx.type}-${tx.billNumber}-${tx.debit}-${tx.credit}`;
 
-                    if (!processedTransactions.has(txIdentifier)) {
-                        processedTransactions.add(txIdentifier);
+                if (!processedTransactions.has(txIdentifier)) {
+                    processedTransactions.add(txIdentifier);
 
-                        // Determine if this transaction affects the selected account as debit or credit
-                        let amount = 0;
+                    // Determine if this transaction affects the selected account as debit or credit
+                    let amount = 0;
 
-                        if (tx.account && tx.account.toString() === selectedCompany) {
-                            // Standard transaction
-                            amount = (tx.debit || 0) - (tx.credit || 0);
-                        } else if (tx.paymentAccount && tx.paymentAccount.toString() === selectedCompany) {
-                            // Payment transaction
-                            amount = -(tx.amount || 0);
-                        } else if (tx.receiptAccount && tx.receiptAccount.toString() === selectedCompany) {
-                            // Receipt transaction
-                            amount = (tx.amount || 0);
-                        } else if (tx.debitAccount && tx.debitAccount.toString() === selectedCompany) {
-                            // Journal debit
-                            amount = (tx.amount || 0);
-                        } else if (tx.creditAccount && tx.creditAccount.toString() === selectedCompany) {
-                            // Journal credit
-                            amount = -(tx.amount || 0);
-                        }
-
-                        openingBalance += amount;
+                    if (tx.account && tx.account.toString() === selectedCompany) {
+                        // Standard transaction
+                        amount = (tx.debit || 0) - (tx.credit || 0);
+                    } else if (tx.paymentAccount && tx.paymentAccount.toString() === selectedCompany) {
+                        // Payment transaction
+                        amount = -(tx.amount || 0);
+                    } else if (tx.receiptAccount && tx.receiptAccount.toString() === selectedCompany) {
+                        // Receipt transaction
+                        amount = (tx.amount || 0);
+                    } else if (tx.debitAccount && tx.debitAccount.toString() === selectedCompany) {
+                        // Journal debit
+                        amount = (tx.amount || 0);
+                    } else if (tx.creditAccount && tx.creditAccount.toString() === selectedCompany) {
+                        // Journal credit
+                        amount = -(tx.amount || 0);
                     }
-                });
-            } else {
-                // For non-transaction based accounts, use the stored opening balance
-                openingBalance = account.openingBalance.type === 'Dr'
-                    ? account.openingBalance.amount
-                    : -account.openingBalance.amount;
-            }
+
+                    openingBalance += amount;
+                }
+            });
+            // } else {
+            //     // For non-transaction based accounts, use the stored opening balance
+            //     openingBalance = account.openingBalance.type === 'Dr'
+            //         ? account.openingBalance.amount
+            //         : -account.openingBalance.amount;
+            // }
 
             const filteredTransactions = await Transaction.find(query)
                 .sort({ date: 1 })
@@ -5473,7 +5503,7 @@ router.get('/statement', isLoggedIn, ensureAuthenticated, ensureCompanySelected,
                 cleanTransactions,
                 fromDate,
                 paymentMode,
-                isTransactionBased
+                // isTransactionBased
             );
 
             const partyName = account.name;
@@ -5517,8 +5547,8 @@ router.get('/statement', isLoggedIn, ensureAuthenticated, ensureCompanySelected,
 
 function prepareStatementWithOpeningBalanceAndTotals(openingBalance, transactions, fromDate, paymentMode, isTransactionBased) {
     let balance = openingBalance;
-    let totalDebit = paymentMode !== 'cash' && openingBalance > 0 ? openingBalance : 0;
-    let totalCredit = paymentMode !== 'cash' && openingBalance < 0 ? -openingBalance : 0;
+    let totalDebit = paymentMode !== 'cash' && 0 > 0 ? 0 : 0;
+    let totalCredit = paymentMode !== 'cash' && 0 < 0 ? 0 : 0;
 
     const statement = paymentMode !== 'cash' ? [
         {

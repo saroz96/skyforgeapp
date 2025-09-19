@@ -15,22 +15,6 @@ const checkDemoPeriod = async (req, res, next) => {
         }
 
         const { dateFormat, createdAt, renewalDate } = company;
-        // Determine the type of entry to dynamically set the redirect URL
-        let redirectUrl;
-        const routePath = req.route.path; // Get the current route path
-
-        if (routePath.includes('purchase-bills')) {
-            redirectUrl = '/purchase-bills'; // Redirect to sales entry page
-        } else if (routePath.includes('bills')) {
-            redirectUrl = '/bills'; // Redirect to purchase entry page
-        } else if (routePath.includes('stockAdjustments')) {
-            redirectUrl = '/stockAdjustments/new'; // Redirect to purchase entry page
-        } else if (routePath.includes('payments')) {
-            redirectUrl = '/payments';
-        } else {
-            redirectUrl = '/'; // Default redirect URL
-        }
-
         // Check and compare the dates based on the company's date format
         let salesBillDate;
 
@@ -58,19 +42,21 @@ const checkDemoPeriod = async (req, res, next) => {
             if (dateFormat === 'nepali') {
                 // Simple string comparison for nepaliDate (assuming it's in a valid string format)
                 if (salesBillDate > oneMonthLater) {
-                    return res.render('retailer/errorSuccess/validation', {
-                        error: 'Demo period has expired. Please upgrade to the full version to continue using the software.',
-                        success: null,
-                        redirectUrl: redirectUrl,
+                    return res.status(403).json({
+                        success: false,
+                        error: 'Demo period has expired. Please upgrade to the full version.',
+                        type: 'demo_expired',
+                        redirectUrl: '/subscription/upgrade'
                     });
                 }
             } else if (dateFormat === 'english') {
                 // Validate if the English date is beyond the one-month limit
                 if (salesBillDate > oneMonthLater) {
-                    return res.render('retailer/errorSuccess/validation', {
-                        error: 'Demo period has expired. Please upgrade to the full version to continue using the software.',
-                        success: null,
-                        redirectUrl: redirectUrl,
+                    return res.status(403).json({
+                        success: false,
+                        error: 'Renewal period has expired. Please renew to continue.',
+                        type: 'renewal_expired',
+                        redirectUrl: '/subscription/renew'
                     });
                 }
             }

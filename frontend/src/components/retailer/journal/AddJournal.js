@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import NepaliDate from 'nepali-date-converter';
 import NotificationToast from '../../NotificationToast';
 import Header from '../Header';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const AddJournalVoucher = () => {
     const navigate = useNavigate();
@@ -49,6 +50,27 @@ const AddJournalVoucher = () => {
         baseURL: process.env.REACT_APP_API_BASE_URL,
         withCredentials: true,
     });
+
+    // Calculate total amounts for each account across all entries
+    const accountTotals = useMemo(() => {
+        const totals = {};
+
+        formData.entries.forEach(entry => {
+            // Calculate total debit amount for each account
+            if (entry.debitAccountId && entry.debitAmount) {
+                const amount = parseFloat(entry.debitAmount) || 0;
+                totals[entry.debitAccountId] = (totals[entry.debitAccountId] || 0) + amount;
+            }
+
+            // Calculate total credit amount for each account
+            if (entry.creditAccountId && entry.creditAmount) {
+                const amount = parseFloat(entry.creditAmount) || 0;
+                totals[entry.creditAccountId] = (totals[entry.creditAccountId] || 0) + amount;
+            }
+        });
+
+        return totals;
+    }, [formData.entries]);
 
     useEffect(() => {
         const fetchJournalFormData = async () => {
@@ -197,96 +219,6 @@ const AddJournalVoucher = () => {
             });
         }
     };
-
-    // const handleSubmit = async (print = false) => {
-    //     // Filter out empty rows and validate
-    //     const nonEmptyEntries = formData.entries.filter(entry =>
-    //         (entry.debitAccountId && entry.debitAmount) ||
-    //         (entry.creditAccountId && entry.creditAmount)
-    //     );
-
-    //     // Validate we have at least one debit and one credit entry
-    //     const hasDebit = nonEmptyEntries.some(entry => entry.debitAccountId && entry.debitAmount);
-    //     const hasCredit = nonEmptyEntries.some(entry => entry.creditAccountId && entry.creditAmount);
-
-    //     if (!hasDebit || !hasCredit) {
-    //         setNotification({
-    //             show: true,
-    //             message: 'At least one debit and one credit entry is required',
-    //             type: 'error'
-    //         });
-    //         return;
-    //     }
-
-    //     // Validate totals
-    //     const totalDebit = calculateTotal('debit');
-    //     const totalCredit = calculateTotal('credit');
-
-    //     if (totalDebit !== totalCredit) {
-    //         setNotification({
-    //             show: true,
-    //             message: 'Total debit and credit amounts must be equal',
-    //             type: 'error'
-    //         });
-    //         return;
-    //     }
-
-    //     setIsSaving(true);
-
-    //     try {
-    //         // Prepare debit and credit arrays for submission
-    //         const debitAccounts = [];
-    //         const creditAccounts = [];
-
-    //         formData.entries.forEach(entry => {
-    //             if (entry.debitAccountId && entry.debitAmount) {
-    //                 debitAccounts.push({
-    //                     account: entry.debitAccountId,
-    //                     debit: parseFloat(entry.debitAmount)
-    //                 });
-    //             }
-
-    //             if (entry.creditAccountId && entry.creditAmount) {
-    //                 creditAccounts.push({
-    //                     account: entry.creditAccountId,
-    //                     credit: parseFloat(entry.creditAmount)
-    //                 });
-    //             }
-    //         });
-
-    //         const payload = {
-    //             billDate: formData.billDate,
-    //             nepaliDate: formData.nepaliDate,
-    //             description: formData.description,
-    //             debitAccounts,
-    //             creditAccounts,
-    //             print
-    //         };
-
-    //         const response = await api.post('/api/retailer/journal', payload);
-
-    //         setNotification({
-    //             show: true,
-    //             message: 'Journal voucher saved successfully!',
-    //             type: 'success'
-    //         });
-
-    //         await resetForm();
-
-    //         if (print && response.data.data?.journalVoucher?._id) {
-    //             // Redirect to print page or handle printing
-    //             window.open(`/retailer/journal/${response.data.data.journalVoucher._id}/print`, '_blank');
-    //         }
-    //     } catch (err) {
-    //         setNotification({
-    //             show: true,
-    //             message: err.response?.data?.message || 'Failed to save journal voucher',
-    //             type: 'error'
-    //         });
-    //     } finally {
-    //         setIsSaving(false);
-    //     }
-    // };
 
     const handleSubmit = async (print = false) => {
         // Filter out empty rows and validate
@@ -612,7 +544,6 @@ const AddJournalVoucher = () => {
         document.body.removeChild(tempDiv);
     };
 
-    // if (isLoading) return <div className="text-center mt-5">Loading...</div>;
     if (error) return <div className="alert alert-danger mt-5">{error}</div>;
 
     return (
@@ -745,6 +676,18 @@ const AddJournalVoucher = () => {
                                                             onFocus={() => openAccountModal('debit', index, 'debit')}
                                                             readOnly
                                                         />
+                                                        {entry.debitAccountId && (
+                                                            <div className="mt-1">
+                                                                <AccountBalanceDisplay
+                                                                    accountId={entry.debitAccountId}
+                                                                    api={api}
+                                                                    newTransactionAmount={accountTotals[entry.debitAccountId] || 0}
+                                                                    compact={true}
+                                                                    transactionType="payment" // Debit increases account balance
+                                                                    dateFormat={companyDateFormat}
+                                                                />
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td>
                                                         <input
@@ -774,6 +717,18 @@ const AddJournalVoucher = () => {
                                                             onFocus={() => openAccountModal('credit', index, 'credit')}
                                                             readOnly
                                                         />
+                                                        {entry.creditAccountId && (
+                                                            <div className="mt-1">
+                                                                <AccountBalanceDisplay
+                                                                    accountId={entry.creditAccountId}
+                                                                    api={api}
+                                                                    newTransactionAmount={accountTotals[entry.creditAccountId] || 0}
+                                                                    compact={true}
+                                                                    transactionType="receipt" // Credit decreases account balance
+                                                                    dateFormat={companyDateFormat}
+                                                                />
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td>
                                                         <input

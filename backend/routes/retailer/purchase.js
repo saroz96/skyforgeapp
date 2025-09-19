@@ -24,6 +24,39 @@ const { default: Store } = require('../../models/retailer/Store');
 const { default: Rack } = require('../../models/retailer/Rack');
 const { checkStoreManagement } = require('../../middleware/storeManagement');
 
+// In your backend routes (e.g., routes/retailer.js)
+router.get('/fetchlatest/accounts', isLoggedIn, ensureAuthenticated, ensureCompanySelected, async (req, res) => {
+    try {
+        const companyId = req.session.currentCompany;
+        const fiscalYear = req.session.currentFiscalYear?.id;
+
+        // Fetch relevant company groups
+        const relevantGroups = await CompanyGroup.find({
+            name: { $in: ['Sundry Debtors', 'Sundry Creditors'] }
+        }).exec();
+
+        const relevantGroupIds = relevantGroups.map(group => group._id);
+
+        const accounts = await Account.find({
+            company: companyId,
+            isActive: true,
+            $or: [
+                { originalFiscalYear: fiscalYear },
+                {
+                    fiscalYear: fiscalYear,
+                    originalFiscalYear: { $lt: fiscalYear }
+                }
+            ],
+            companyGroups: { $in: relevantGroupIds }
+        }).sort({ name: 1 }); // Sort alphabetically
+
+        res.json(accounts);
+    } catch (error) {
+        console.error('Error fetching accounts:', error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 // Purchase Bill routes
 router.get('/purchase', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkStoreManagement, async (req, res) => {
     try {

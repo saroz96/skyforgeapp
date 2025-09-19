@@ -102,6 +102,349 @@ router.get('/items/search/getFetched', ensureAuthenticated, ensureCompanySelecte
 });
 
 
+// router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
+//     if (req.tradeType !== 'retailer') {
+//         return res.status(403).json({
+//             success: false,
+//             error: 'Access denied',
+//             message: 'This endpoint is only available for retailers'
+//         });
+//     }
+
+//     try {
+//         const companyId = req.session.currentCompany;
+//         const currentCompanyName = req.session.currentCompanyName;
+//         const company = await Company.findById(companyId).select('renewalDate fiscalYear dateFormat').populate('fiscalYear');
+//         const companyDateFormat = company ? company.dateFormat : 'english';
+
+//         // Extract dates from query parameters
+//         let fromDate = req.query.fromDate ? req.query.fromDate : null;
+//         let toDate = req.query.toDate ? req.query.toDate : null;
+
+//         const today = new Date();
+//         const nepaliDate = new NepaliDate(today).format('YYYY-MM-DD');
+
+//         // Fiscal year handling
+//         let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+//         let currentFiscalYear = null;
+
+//         if (fiscalYear) {
+//             currentFiscalYear = await FiscalYear.findById(fiscalYear);
+//         }
+
+//         if (!currentFiscalYear && company.fiscalYear) {
+//             currentFiscalYear = company.fiscalYear;
+//             req.session.currentFiscalYear = {
+//                 id: currentFiscalYear._id.toString(),
+//                 startDate: currentFiscalYear.startDate,
+//                 endDate: currentFiscalYear.endDate,
+//                 name: currentFiscalYear.name,
+//                 dateFormat: currentFiscalYear.dateFormat,
+//                 isActive: currentFiscalYear.isActive
+//             };
+//             fiscalYear = req.session.currentFiscalYear.id;
+//         }
+
+//         if (!fiscalYear) {
+//             return res.status(400).json({
+//                 success: false,
+//                 error: 'No fiscal year found in session or company.'
+//             });
+//         }
+
+//         if (!fromDate || !toDate) {
+//             return res.json({
+//                 success: true,
+//                 data: {
+//                     company,
+//                     currentFiscalYear,
+//                     companyId,
+//                     nepaliDate,
+//                     companyDateFormat,
+//                     fromDate: req.query.fromDate || '',
+//                     toDate: req.query.toDate || '',
+//                     currentCompanyName,
+//                     title: 'Items Ledger',
+//                     user: req.user,
+//                     theme: req.user.preferences?.theme || 'light',
+//                     isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
+//                 }
+//             });
+//         }
+
+//         // Build the query based on the company's date format
+//         let query = { company: companyId };
+
+//         if (fromDate && toDate) {
+//             query.date = { $gte: fromDate, $lte: toDate };
+//         } else if (fromDate) {
+//             query.date = { $gte: fromDate };
+//         } else if (toDate) {
+//             query.date = { $lte: toDate };
+//         }
+
+//         const itemId = req.params.id;
+//         const item = await Item.findById(itemId)
+//             .populate('fiscalYear')
+//             .populate('openingStockByFiscalYear.fiscalYear')
+//             .populate('initialOpeningStock.openingStock')
+//             .populate('unit');
+
+//         if (!item) {
+//             return res.status(404).json({
+//                 success: false,
+//                 error: 'Item not found'
+//             });
+//         }
+
+//         // Validate inputs
+//         if (!mongoose.Types.ObjectId.isValid(itemId)) {
+//             return res.status(400).json({
+//                 success: false,
+//                 error: 'Invalid item ID'
+//             });
+//         }
+
+
+//         // Calculate adjusted opening stock
+//         let openingStock = parseFloat(item.initialOpeningStock?.openingStock) || 0.00;
+//         const purchasePrice = parseFloat(item.initialOpeningStock?.purchasePrice) || 0.00;
+
+//         if (fromDate) {
+//             const preDateQuery = {
+//                 company: companyId,
+//                 date: { $lt: fromDate },
+//                 'items.item': itemId
+//             };
+
+//             const [
+//                 historicalPurchases,
+//                 historicalPurchaseReturns,
+//                 historicalSales,
+//                 historicalSalesReturns,
+//                 historicalAdjustments
+//             ] = await Promise.all([
+//                 PurchaseBill.find(preDateQuery),
+//                 PurchaseReturn.find(preDateQuery),
+//                 SalesBill.find(preDateQuery),
+//                 SalesReturn.find(preDateQuery),
+//                 StockAdjustment.find(preDateQuery)
+//             ]);
+
+//             openingStock += calculateHistoricalStock(
+//                 historicalPurchases,
+//                 historicalPurchaseReturns,
+//                 historicalSales,
+//                 historicalSalesReturns,
+//                 historicalAdjustments,
+//                 itemId
+//             );
+//         }
+
+//         // Fetch transactions for the date range
+//         const [
+//             purchaseEntries,
+//             purchaseReturnEntries,
+//             salesEntries,
+//             salesReturnEntries,
+//             stockAdjustmentEntries
+//         ] = await Promise.all([
+//             PurchaseBill.find({ ...query, 'items.item': itemId })
+//                 .populate('account')
+//                 .populate({
+//                     path: 'items.item',
+//                     model: 'Item',
+//                     select: 'name stock bonus',
+//                     populate: { path: 'unit' }
+//                 }),
+//             PurchaseReturn.find({ ...query, 'items.item': itemId })
+//                 .populate('account')
+//                 .populate({
+//                     path: 'items.item',
+//                     model: 'Item',
+//                     select: 'name stock',
+//                     populate: { path: 'unit' }
+//                 }),
+//             SalesBill.find({ ...query, 'items.item': itemId })
+//                 .populate('account')
+//                 .populate({
+//                     path: 'items.item',
+//                     model: 'Item',
+//                     select: 'name stock',
+//                     populate: { path: 'unit' }
+//                 }),
+//             SalesReturn.find({ ...query, 'items.item': itemId })
+//                 .populate('account')
+//                 .populate({
+//                     path: 'items.item',
+//                     model: 'Item',
+//                     select: 'name stock',
+//                     populate: { path: 'unit' }
+//                 }),
+//             StockAdjustment.find({ ...query, 'items.item': itemId })
+//                 .populate({
+//                     path: 'items.item',
+//                     model: 'Item',
+//                     select: 'name stock',
+//                     populate: { path: 'unit' }
+//                 })
+//         ]);
+
+//         // Process all entries
+//         let entries = [];
+
+//         // Process purchase entries
+//         purchaseEntries.forEach(purchaseBill => {
+//             purchaseBill.items.forEach(itemEntry => {
+//                 if (itemEntry.item._id.toString() === itemId) {
+//                     entries.push(createPurchaseEntry(purchaseBill, itemEntry));
+//                 }
+//             });
+//         });
+
+//         // Process purchase return entries
+//         purchaseReturnEntries.forEach(purchaseReturn => {
+//             purchaseReturn.items.forEach(itemEntry => {
+//                 if (itemEntry.item._id.toString() === itemId) {
+//                     entries.push(createPurchaseReturnEntry(purchaseReturn, itemEntry));
+//                 }
+//             });
+//         });
+
+//         // Process sales entries
+//         salesEntries.forEach(salesBill => {
+//             salesBill.items.forEach(itemEntry => {
+//                 if (itemEntry.item._id.toString() === itemId) {
+//                     entries.push(createSalesEntry(salesBill, itemEntry));
+//                 }
+//             });
+//         });
+
+//         // Process sales return entries
+//         salesReturnEntries.forEach(salesReturn => {
+//             salesReturn.items.forEach(itemEntry => {
+//                 if (itemEntry.item._id.toString() === itemId) {
+//                     entries.push(createSalesReturnEntry(salesReturn, itemEntry));
+//                 }
+//             });
+//         });
+
+//         // Process stock adjustment entries
+//         stockAdjustmentEntries.forEach(adjustment => {
+//             adjustment.items.forEach(itemEntry => {
+//                 if (itemEntry.item._id.toString() === itemId) {
+//                     entries.push(createAdjustmentEntry(adjustment, itemEntry));
+//                 }
+//             });
+//         });
+
+//         // Sort entries by date
+//         entries.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+//         // Calculate running balance
+//         let balance = openingStock;
+//         entries = entries.map(entry => {
+//             balance += (entry.qtyIn + (entry.bonus || 0)) - entry.qtyOut;
+//             return {
+//                 ...entry,
+//                 balance: balance
+//             };
+//         });
+
+//         // Prepare the response
+//         const response = {
+//             success: true,
+//             data: {
+//                 meta: {
+//                     openingStock,
+//                     purchasePrice,
+//                     currentStock: balance,
+//                     item: {
+//                         id: item._id,
+//                         name: item.name,
+//                         unit: item.unit?.name || 'N/A',
+//                         unitDetails: item.unit || null
+//                     },
+//                     dateRange: {
+//                         fromDate,
+//                         toDate
+//                     },
+//                     company: {
+//                         id: companyId,
+//                         name: currentCompanyName,
+//                         dateFormat: companyDateFormat
+//                     }
+//                 },
+//                 entries,
+//                 summary: {
+//                     totalPurchases: entries.reduce((sum, entry) => entry.type === 'Purc' ? sum + entry.qtyIn : sum, 0),
+//                     totalSales: entries.reduce((sum, entry) => entry.type === 'Sale' ? sum + entry.qtyOut : sum, 0),
+//                     totalPurchaseReturns: entries.reduce((sum, entry) => entry.type === 'PrRt' ? sum + entry.qtyOut : sum, 0),
+//                     totalSalesReturns: entries.reduce((sum, entry) => entry.type === 'SlRt' ? sum + entry.qtyIn : sum, 0),
+//                     totalAdjustments: entries.reduce((sum, entry) => ['xcess', 'short'].includes(entry.type) ? sum + entry.qtyIn - entry.qtyOut : sum, 0)
+//                 }
+//             }
+//         };
+
+//         res.json(response);
+
+//     } catch (error) {
+//         console.error(error);
+//         res.status(500).json({
+//             success: false,
+//             error: 'Server error',
+//             message: error.message
+//         });
+//     }
+// });
+
+
+// // Helper function to calculate historical stock movement
+// function calculateHistoricalStock(purchases, purchaseReturns, sales, salesReturns, adjustments, itemId) {
+//     let stockChange = 0;
+
+//     const processItems = (transactions, handler) => {
+//         transactions.forEach(transaction => {
+//             transaction.items.forEach(item => {
+//                 if (item.item.toString() === itemId) {
+//                     handler(item, transaction);
+//                 }
+//             });
+//         });
+//     };
+
+//     // Process historical purchases
+//     processItems(purchases, (item) => {
+//         stockChange += item.Altquantity + item.Altbonus;
+//     });
+
+//     // Process historical purchase returns
+//     processItems(purchaseReturns, (item) => {
+//         stockChange -= item.quantity;
+//     });
+
+//     // Process historical sales
+//     processItems(sales, (item) => {
+//         stockChange -= item.quantity;
+//     });
+
+//     // Process historical sales returns
+//     processItems(salesReturns, (item) => {
+//         stockChange += item.quantity;
+//     });
+
+//     // Process historical adjustments
+//     processItems(adjustments, (item, transaction) => {
+//         if (transaction.adjustmentType === 'xcess') {
+//             stockChange += item.quantity;
+//         } else if (transaction.adjustmentType === 'short') {
+//             stockChange -= item.quantity;
+//         }
+//     });
+
+//     return stockChange;
+// }
+
 router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
     if (req.tradeType !== 'retailer') {
         return res.status(403).json({
@@ -114,6 +457,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
     try {
         const companyId = req.session.currentCompany;
         const currentCompanyName = req.session.currentCompanyName;
+        const currentCompany = await Company.findById(new ObjectId(companyId));
         const company = await Company.findById(companyId).select('renewalDate fiscalYear dateFormat').populate('fiscalYear');
         const companyDateFormat = company ? company.dateFormat : 'english';
 
@@ -121,73 +465,39 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         let fromDate = req.query.fromDate ? req.query.fromDate : null;
         let toDate = req.query.toDate ? req.query.toDate : null;
 
-        const today = new Date();
-        const nepaliDate = new NepaliDate(today).format('YYYY-MM-DD');
-
-        // Fiscal year handling
-        let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-        let currentFiscalYear = null;
-
-        if (fiscalYear) {
-            currentFiscalYear = await FiscalYear.findById(fiscalYear);
-        }
-
-        if (!currentFiscalYear && company.fiscalYear) {
-            currentFiscalYear = company.fiscalYear;
-            req.session.currentFiscalYear = {
-                id: currentFiscalYear._id.toString(),
-                startDate: currentFiscalYear.startDate,
-                endDate: currentFiscalYear.endDate,
-                name: currentFiscalYear.name,
-                dateFormat: currentFiscalYear.dateFormat,
-                isActive: currentFiscalYear.isActive
-            };
-            fiscalYear = req.session.currentFiscalYear.id;
-        }
-
-        if (!fiscalYear) {
-            return res.status(400).json({
-                success: false,
-                error: 'No fiscal year found in session or company.'
-            });
-        }
-
+        // If no dates provided, return empty response
         if (!fromDate || !toDate) {
             return res.json({
                 success: true,
                 data: {
-                    company,
-                    currentFiscalYear,
-                    companyId,
-                    nepaliDate,
-                    companyDateFormat,
-                    fromDate: req.query.fromDate || '',
-                    toDate: req.query.toDate || '',
-                    currentCompanyName,
-                    title: 'Items Ledger',
-                    user: req.user,
-                    theme: req.user.preferences?.theme || 'light',
-                    isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
+                    openingStock: 0,
+                    purchasePrice: 0,
+                    entries: [],
+                    summary: {
+                        totalPurchases: 0,
+                        totalSales: 0,
+                        totalPurchaseReturns: 0,
+                        totalSalesReturns: 0,
+                        totalAdjustments: 0
+                    }
                 }
             });
         }
 
-        // Build the query based on the company's date format
-        let query = { company: companyId };
+        const itemId = req.params.id;
 
-        if (fromDate && toDate) {
-            query.date = { $gte: fromDate, $lte: toDate };
-        } else if (fromDate) {
-            query.date = { $gte: fromDate };
-        } else if (toDate) {
-            query.date = { $lte: toDate };
+        // Validate item ID
+        if (!mongoose.Types.ObjectId.isValid(itemId)) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid item ID'
+            });
         }
 
-        const itemId = req.params.id;
         const item = await Item.findById(itemId)
-            .populate('fiscalYear')
-            .populate('openingStockByFiscalYear.fiscalYear')
-            .populate('unit');
+            .populate('unit')
+            .populate('category')
+            .populate('initialOpeningStock.initialFiscalYear');
 
         if (!item) {
             return res.status(404).json({
@@ -196,49 +506,55 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
             });
         }
 
-        // Validate inputs
-        if (!mongoose.Types.ObjectId.isValid(itemId)) {
-            return res.status(400).json({
-                success: false,
-                error: 'Invalid item ID'
-            });
+        // Calculate opening stock - FIXED THIS PART
+        let openingStock = 0;
+        let purchasePrice = 0;
+
+        // Get initial opening stock if available
+        if (item.initialOpeningStock && item.initialOpeningStock.openingStock) {
+            openingStock = parseFloat(item.initialOpeningStock.openingStock) || 0;
+            purchasePrice = parseFloat(item.initialOpeningStock.purchasePrice) || 0;
         }
 
+        // Calculate historical stock movements before the fromDate
+        const preDateQuery = {
+            company: companyId,
+            date: { $lt: fromDate },
+            'items.item': itemId
+        };
 
-        // Calculate adjusted opening stock
-        let openingStock = parseFloat(item.initialOpeningStock?.openingStock) || 0.00;
-        const purchasePrice = parseFloat(item.initialOpeningStock?.purchasePrice) || 0.00;
+        const [
+            historicalPurchases,
+            historicalPurchaseReturns,
+            historicalSales,
+            historicalSalesReturns,
+            historicalAdjustments
+        ] = await Promise.all([
+            PurchaseBill.find(preDateQuery),
+            PurchaseReturn.find(preDateQuery),
+            SalesBill.find(preDateQuery),
+            SalesReturn.find(preDateQuery),
+            StockAdjustment.find(preDateQuery)
+        ]);
 
-        if (fromDate) {
-            const preDateQuery = {
-                company: companyId,
-                date: { $lt: fromDate },
-                'items.item': itemId
-            };
+        // Calculate stock change from historical transactions
+        const historicalStockChange = calculateHistoricalStock(
+            historicalPurchases,
+            historicalPurchaseReturns,
+            historicalSales,
+            historicalSalesReturns,
+            historicalAdjustments,
+            itemId
+        );
 
-            const [
-                historicalPurchases,
-                historicalPurchaseReturns,
-                historicalSales,
-                historicalSalesReturns,
-                historicalAdjustments
-            ] = await Promise.all([
-                PurchaseBill.find(preDateQuery),
-                PurchaseReturn.find(preDateQuery),
-                SalesBill.find(preDateQuery),
-                SalesReturn.find(preDateQuery),
-                StockAdjustment.find(preDateQuery)
-            ]);
+        openingStock += historicalStockChange;
 
-            openingStock += calculateHistoricalStock(
-                historicalPurchases,
-                historicalPurchaseReturns,
-                historicalSales,
-                historicalSalesReturns,
-                historicalAdjustments,
-                itemId
-            );
-        }
+        // Build query for the date range
+        let query = {
+            company: companyId,
+            date: { $gte: fromDate, $lte: toDate },
+            'items.item': itemId
+        };
 
         // Fetch transactions for the date range
         const [
@@ -248,7 +564,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
             salesReturnEntries,
             stockAdjustmentEntries
         ] = await Promise.all([
-            PurchaseBill.find({ ...query, 'items.item': itemId })
+            PurchaseBill.find(query)
                 .populate('account')
                 .populate({
                     path: 'items.item',
@@ -256,7 +572,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
                     select: 'name stock bonus',
                     populate: { path: 'unit' }
                 }),
-            PurchaseReturn.find({ ...query, 'items.item': itemId })
+            PurchaseReturn.find(query)
                 .populate('account')
                 .populate({
                     path: 'items.item',
@@ -264,7 +580,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
                     select: 'name stock',
                     populate: { path: 'unit' }
                 }),
-            SalesBill.find({ ...query, 'items.item': itemId })
+            SalesBill.find(query)
                 .populate('account')
                 .populate({
                     path: 'items.item',
@@ -272,7 +588,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
                     select: 'name stock',
                     populate: { path: 'unit' }
                 }),
-            SalesReturn.find({ ...query, 'items.item': itemId })
+            SalesReturn.find(query)
                 .populate('account')
                 .populate({
                     path: 'items.item',
@@ -280,7 +596,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
                     select: 'name stock',
                     populate: { path: 'unit' }
                 }),
-            StockAdjustment.find({ ...query, 'items.item': itemId })
+            StockAdjustment.find(query)
                 .populate({
                     path: 'items.item',
                     model: 'Item',
@@ -295,7 +611,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         // Process purchase entries
         purchaseEntries.forEach(purchaseBill => {
             purchaseBill.items.forEach(itemEntry => {
-                if (itemEntry.item._id.toString() === itemId) {
+                if (itemEntry.item && itemEntry.item._id.toString() === itemId) {
                     entries.push(createPurchaseEntry(purchaseBill, itemEntry));
                 }
             });
@@ -304,7 +620,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         // Process purchase return entries
         purchaseReturnEntries.forEach(purchaseReturn => {
             purchaseReturn.items.forEach(itemEntry => {
-                if (itemEntry.item._id.toString() === itemId) {
+                if (itemEntry.item && itemEntry.item._id.toString() === itemId) {
                     entries.push(createPurchaseReturnEntry(purchaseReturn, itemEntry));
                 }
             });
@@ -313,7 +629,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         // Process sales entries
         salesEntries.forEach(salesBill => {
             salesBill.items.forEach(itemEntry => {
-                if (itemEntry.item._id.toString() === itemId) {
+                if (itemEntry.item && itemEntry.item._id.toString() === itemId) {
                     entries.push(createSalesEntry(salesBill, itemEntry));
                 }
             });
@@ -322,7 +638,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         // Process sales return entries
         salesReturnEntries.forEach(salesReturn => {
             salesReturn.items.forEach(itemEntry => {
-                if (itemEntry.item._id.toString() === itemId) {
+                if (itemEntry.item && itemEntry.item._id.toString() === itemId) {
                     entries.push(createSalesReturnEntry(salesReturn, itemEntry));
                 }
             });
@@ -331,7 +647,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         // Process stock adjustment entries
         stockAdjustmentEntries.forEach(adjustment => {
             adjustment.items.forEach(itemEntry => {
-                if (itemEntry.item._id.toString() === itemId) {
+                if (itemEntry.item && itemEntry.item._id.toString() === itemId) {
                     entries.push(createAdjustmentEntry(adjustment, itemEntry));
                 }
             });
@@ -340,47 +656,48 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         // Sort entries by date
         entries.sort((a, b) => new Date(a.date) - new Date(b.date));
 
-        // Calculate running balance
+        // Calculate running balance starting from opening stock
         let balance = openingStock;
-        entries = entries.map(entry => {
-            balance += (entry.qtyIn + (entry.bonus || 0)) - entry.qtyOut;
+        const processedEntries = entries.map(entry => {
+            // Update balance based on transaction type
+            if (entry.type === 'Purc' || entry.type === 'SlRt') {
+                // Purchases and Sales Returns increase stock
+                balance += (entry.qtyIn || 0) + (entry.bonus || 0);
+            } else if (entry.type === 'Sale' || entry.type === 'PrRt') {
+                // Sales and Purchase Returns decrease stock
+                balance -= (entry.qtyOut || 0);
+            } else if (entry.type === 'xcess') {
+                // Excess adjustments increase stock
+                balance += (entry.qtyIn || 0);
+            } else if (entry.type === 'short') {
+                // Short adjustments decrease stock
+                balance -= (entry.qtyOut || 0);
+            }
+
             return {
                 ...entry,
                 balance: balance
             };
         });
 
-        // Prepare the response
+        // Prepare the response with proper structure
         const response = {
             success: true,
             data: {
-                meta: {
-                    openingStock,
-                    purchasePrice,
-                    currentStock: balance,
-                    item: {
-                        id: item._id,
-                        name: item.name,
-                        unit: item.unit?.name || 'N/A',
-                        unitDetails: item.unit || null
-                    },
-                    dateRange: {
-                        fromDate,
-                        toDate
-                    },
-                    company: {
-                        id: companyId,
-                        name: currentCompanyName,
-                        dateFormat: companyDateFormat
-                    }
-                },
-                entries,
+                openingStock: openingStock,
+                purchasePrice: purchasePrice,
+                entries: processedEntries,
+                company: company,
+                currentCompany: currentCompany,
+                currentCompanyName: currentCompanyName,
+                companyDateFormat: companyDateFormat,
                 summary: {
-                    totalPurchases: entries.reduce((sum, entry) => entry.type === 'Purc' ? sum + entry.qtyIn : sum, 0),
-                    totalSales: entries.reduce((sum, entry) => entry.type === 'Sale' ? sum + entry.qtyOut : sum, 0),
-                    totalPurchaseReturns: entries.reduce((sum, entry) => entry.type === 'PrRt' ? sum + entry.qtyOut : sum, 0),
-                    totalSalesReturns: entries.reduce((sum, entry) => entry.type === 'SlRt' ? sum + entry.qtyIn : sum, 0),
-                    totalAdjustments: entries.reduce((sum, entry) => ['xcess', 'short'].includes(entry.type) ? sum + entry.qtyIn - entry.qtyOut : sum, 0)
+                    totalPurchases: processedEntries.reduce((sum, entry) => entry.type === 'Purc' ? sum + (entry.qtyIn || 0) : sum, 0),
+                    totalSales: processedEntries.reduce((sum, entry) => entry.type === 'Sale' ? sum + (entry.qtyOut || 0) : sum, 0),
+                    totalPurchaseReturns: processedEntries.reduce((sum, entry) => entry.type === 'PrRt' ? sum + (entry.qtyOut || 0) : sum, 0),
+                    totalSalesReturns: processedEntries.reduce((sum, entry) => entry.type === 'SlRt' ? sum + (entry.qtyIn || 0) : sum, 0),
+                    totalAdjustments: processedEntries.reduce((sum, entry) =>
+                        ['xcess', 'short'].includes(entry.type) ? sum + (entry.qtyIn || 0) - (entry.qtyOut || 0) : sum, 0)
                 }
             }
         };
@@ -388,7 +705,7 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
         res.json(response);
 
     } catch (error) {
-        console.error(error);
+        console.error('Error in items ledger:', error);
         res.status(500).json({
             success: false,
             error: 'Server error',
@@ -397,48 +714,57 @@ router.get('/items-ledger/:id', isLoggedIn, ensureAuthenticated, ensureCompanySe
     }
 });
 
-
-// Helper function to calculate historical stock movement
+// Improved calculateHistoricalStock function
 function calculateHistoricalStock(purchases, purchaseReturns, sales, salesReturns, adjustments, itemId) {
     let stockChange = 0;
 
-    const processItems = (transactions, handler) => {
-        transactions.forEach(transaction => {
-            transaction.items.forEach(item => {
-                if (item.item.toString() === itemId) {
-                    handler(item, transaction);
-                }
-            });
-        });
-    };
-
     // Process historical purchases
-    processItems(purchases, (item) => {
-        stockChange += item.Altquantity + item.Altbonus;
+    purchases.forEach(purchase => {
+        purchase.items.forEach(item => {
+            if (item.item && item.item.toString() === itemId) {
+                stockChange += (item.Altquantity || 0) + (item.Altbonus || 0);
+            }
+        });
     });
 
     // Process historical purchase returns
-    processItems(purchaseReturns, (item) => {
-        stockChange -= item.quantity;
+    purchaseReturns.forEach(purchaseReturn => {
+        purchaseReturn.items.forEach(item => {
+            if (item.item && item.item.toString() === itemId) {
+                stockChange -= (item.quantity || 0);
+            }
+        });
     });
 
     // Process historical sales
-    processItems(sales, (item) => {
-        stockChange -= item.quantity;
+    sales.forEach(sale => {
+        sale.items.forEach(item => {
+            if (item.item && item.item.toString() === itemId) {
+                stockChange -= (item.quantity || 0);
+            }
+        });
     });
 
     // Process historical sales returns
-    processItems(salesReturns, (item) => {
-        stockChange += item.quantity;
+    salesReturns.forEach(salesReturn => {
+        salesReturn.items.forEach(item => {
+            if (item.item && item.item.toString() === itemId) {
+                stockChange += (item.quantity || 0);
+            }
+        });
     });
 
     // Process historical adjustments
-    processItems(adjustments, (item, transaction) => {
-        if (transaction.adjustmentType === 'xcess') {
-            stockChange += item.quantity;
-        } else if (transaction.adjustmentType === 'short') {
-            stockChange -= item.quantity;
-        }
+    adjustments.forEach(adjustment => {
+        adjustment.items.forEach(item => {
+            if (item.item && item.item.toString() === itemId) {
+                if (adjustment.adjustmentType === 'xcess') {
+                    stockChange += (item.quantity || 0);
+                } else if (adjustment.adjustmentType === 'short') {
+                    stockChange -= (item.quantity || 0);
+                }
+            }
+        });
     });
 
     return stockChange;
@@ -529,1362 +855,7 @@ function createAdjustmentEntry(adjustment, itemEntry) {
     };
 }
 
-// // Route to get stock status of all items
-// router.get('/stock-status', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
-//     try {
-//         const companyId = req.session.currentCompany;
-//         const company = await Company.findById(companyId).select('renewalDate fiscalYear dateFormat').populate('fiscalYear');
-//         const currentCompany = await Company.findById(new ObjectId(companyId));
 
-//         // Check if fiscal year is already in the session or available in the company
-//         let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-//         const initialCurrentFiscalYear = company.fiscalYear; // Assuming it's a single object
-//         let currentFiscalYear = null;
-
-//         if (fiscalYear) {
-//             currentFiscalYear = await FiscalYear.findById(fiscalYear);
-//         }
-
-//         if (!currentFiscalYear && company.fiscalYear) {
-//             currentFiscalYear = company.fiscalYear;
-
-//             req.session.currentFiscalYear = {
-//                 id: currentFiscalYear._id.toString(),
-//                 startDate: currentFiscalYear.startDate,
-//                 endDate: currentFiscalYear.endDate,
-//                 name: currentFiscalYear.name,
-//                 dateFormat: currentFiscalYear.dateFormat,
-//                 isActive: currentFiscalYear.isActive
-//             };
-
-//             fiscalYear = req.session.currentFiscalYear.id;
-//         }
-
-//         if (!fiscalYear) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No fiscal year found in session or company.'
-//             });
-//         }
-
-//         const items = await Item.find({ company: companyId, fiscalYear: fiscalYear })
-//             .populate('category', 'name')
-//             .populate('unit', 'name')
-//             .populate('company', 'name')
-//             .populate('fiscalYear', 'year')
-//             .exec();
-
-//         const processedItems = await Promise.all(items.map(async (item) => {
-//             // Fetch purchase, sales, stock adjustment, and return bills for calculations
-//             const purchaseBills = await PurchaseBill.find({ company: companyId, fiscalYear: fiscalYear, 'items.item': item._id });
-//             const salesBills = await SalesBill.find({ company: companyId, fiscalYear: fiscalYear, 'items.item': item._id });
-//             const stockAdjustments = await StockAdjustment.find({ company: companyId, fiscalYear: fiscalYear, 'items.item': item._id });
-//             const purchaseReturnBills = await PurchaseReturn.find({ company: companyId, fiscalYear: fiscalYear, 'items.item': item._id });
-//             const salesReturnBills = await SalesReturn.find({ company: companyId, fiscalYear: fiscalYear, 'items.item': item._id });
-
-//             // Calculate total quantities in and out
-//             const totalQtyIn = purchaseBills.reduce((total, bill) => {
-//                 const itemInBill = bill.items.find(purchaseItem => purchaseItem.item.equals(item._id));
-//                 return total + (itemInBill ? itemInBill.Altquantity : 0) + (itemInBill ? itemInBill.Altbonus : 0);
-//             }, 0);
-
-//             const totalSalesReturn = salesReturnBills.reduce((total, bill) => {
-//                 const itemInBill = bill.items.find(salesReturnItem => salesReturnItem.item.equals(item._id));
-//                 return total + (itemInBill ? itemInBill.quantity : 0);
-//             }, 0);
-
-//             const totalStockAdjustments = stockAdjustments.reduce((acc, adj) => {
-//                 adj.items.forEach(adjItem => {
-//                     if (adjItem.item.equals(item._id)) {
-//                         if (adj.adjustmentType === 'xcess') {
-//                             acc.totalQtyIn += adjItem.quantity;
-//                         } else if (adj.adjustmentType === 'short') {
-//                             acc.totalQtyOut += adjItem.quantity;
-//                         }
-//                     }
-//                 });
-//                 return acc;
-//             }, { totalQtyIn: 0, totalQtyOut: 0 });
-
-//             const totalSalesOut = salesBills.reduce((total, bill) => {
-//                 const itemInBill = bill.items.find(salesItem => salesItem.item.equals(item._id));
-//                 return total + (itemInBill ? itemInBill.quantity : 0);
-//             }, 0);
-
-//             const totalPurchaseReturn = purchaseReturnBills.reduce((total, bill) => {
-//                 const itemInBill = bill.items.find(purchaseReturnItem => purchaseReturnItem.item.equals(item._id));
-//                 return total + (itemInBill ? itemInBill.quantity : 0);
-//             }, 0);
-
-//             // Get opening stock data for current fiscal year
-//             const openingStockData = item.openingStockByFiscalYear.find(os =>
-//                 os.fiscalYear && os.fiscalYear.toString() === fiscalYear.toString()
-//             ) || {};
-
-//             const openingStock = openingStockData.openingStock || 0;
-//             const openingPurchasePrice = parseFloat(openingStockData.purchasePrice) || 0;
-//             const openingSalesPrice = openingStockData.salesPrice || 0;
-
-//             // Calculate average prices including opening stock
-//             let avgPuPrice = 0;
-//             let avgPrice = 0;
-
-//             if (item.stockEntries && item.stockEntries.length > 0) {
-//                 // Calculate values from stock entries
-//                 const stockEntriesData = item.stockEntries.reduce((acc, entry) => {
-//                     if (entry.quantity > 0 && entry.puPrice > 0 && entry.price > 0) {
-//                         acc.totalPuValue += entry.puPrice * entry.quantity;
-//                         acc.totalSalesValue += entry.price * entry.quantity;
-//                         acc.totalQuantity += entry.quantity;
-//                     }
-//                     return acc;
-//                 }, { totalPuValue: 0, totalSalesValue: 0, totalQuantity: 0 });
-
-//                 // Include opening stock in calculations if it exists
-//                 if (openingStock > 0) {
-//                     stockEntriesData.totalPuValue += openingPurchasePrice * openingStock;
-//                     stockEntriesData.totalSalesValue += openingSalesPrice * openingStock;
-//                     stockEntriesData.totalQuantity += openingStock;
-//                 }
-
-//                 // Calculate weighted averages
-//                 avgPuPrice = stockEntriesData.totalQuantity > 0
-//                     ? stockEntriesData.totalPuValue / stockEntriesData.totalQuantity
-//                     : 0;
-
-//                 avgPrice = stockEntriesData.totalQuantity > 0
-//                     ? stockEntriesData.totalSalesValue / stockEntriesData.totalQuantity
-//                     : 0;
-//             }
-//             else if (openingStock > 0) {
-//                 // If no stock entries but has opening stock
-//                 avgPuPrice = openingPurchasePrice;
-//                 avgPrice = openingSalesPrice;
-//             }
-
-//             // Calculate total quantity from stock entries (excluding bonus)
-//             let totalStockEntriesQuantity = 0;
-//             if (item.stockEntries && item.stockEntries.length > 0) {
-//                 totalStockEntriesQuantity = item.stockEntries.reduce((sum, entry) => {
-//                     return sum + (entry.quantity || 0);
-//                 }, 0);
-//             }
-
-//             // Calculate total stock
-//             const totalStock = openingStock + totalQtyIn + totalSalesReturn + totalStockAdjustments.totalQtyIn -
-//                 (totalSalesOut + totalPurchaseReturn + totalStockAdjustments.totalQtyOut);
-
-//             // Prepare item data for response
-//             return {
-//                 _id: item._id,
-//                 name: item.name,
-//                 code: item.code,
-//                 category: item.category ? item.category.name : null,
-//                 unit: item.unit ? item.unit.name : null,
-//                 openingStock,
-//                 totalQtyIn: totalQtyIn + totalSalesReturn + totalStockAdjustments.totalQtyIn,
-//                 totalQtyOut: totalSalesOut + totalPurchaseReturn + totalStockAdjustments.totalQtyOut,
-//                 stock: totalStock,
-//                 avgPuPrice,
-//                 avgPrice,
-//                 totalStockValuePurchase: totalStock * avgPuPrice,
-//                 totalStockValueSales: totalStock * avgPrice,
-//                 company: item.company ? item.company.name : null,
-//                 fiscalYear: item.fiscalYear ? item.fiscalYear.year : null
-//             };
-//         }));
-
-//         // Prepare response data
-//         const responseData = {
-//             success: true,
-//             company: {
-//                 _id: company._id,
-//                 name: company.name,
-//                 renewalDate: company.renewalDate,
-//                 dateFormat: company.dateFormat
-//             },
-//             fiscalYear: currentFiscalYear ? {
-//                 _id: currentFiscalYear._id,
-//                 name: currentFiscalYear.name,
-//                 startDate: currentFiscalYear.startDate,
-//                 endDate: currentFiscalYear.endDate,
-//                 isActive: currentFiscalYear.isActive
-//             } : null,
-//             currentCompany,
-//             items: processedItems,
-//             user: {
-//                 _id: req.user._id,
-//                 name: req.user.name,
-//                 isAdmin: req.user.isAdmin,
-//                 role: req.user.role,
-//                 preferences: req.user.preferences || { theme: 'light' }
-//             },
-//             showPurchaseValue: req.query.showPurchaseValue === 'true',
-//             showSalesValue: req.query.showSalesValue === 'true'
-//         };
-
-//         res.json(responseData);
-//     } catch (error) {
-//         console.error('Error fetching stock status:', error);
-//         res.status(500).json({
-//             success: false,
-//             error: 'Server error',
-//             message: error.message
-//         });
-//     }
-// });
-
-
-// // Route to get stock status of all items (optimized)
-// router.get('/stock-status', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
-//     try {
-//         const companyId = req.session.currentCompany;
-//         const { showPurchaseValue, showSalesValue, page = 1, limit = 50, search = '' } = req.query;
-
-//         // Get company and fiscal year
-//         const company = await Company.findById(companyId)
-//             .select('renewalDate fiscalYear dateFormat')
-//             .populate('fiscalYear');
-
-//         let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-//         let currentFiscalYear = fiscalYear 
-//             ? await FiscalYear.findById(fiscalYear) 
-//             : company.fiscalYear;
-
-//         if (!currentFiscalYear) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No fiscal year found in session or company.'
-//             });
-//         }
-
-//         fiscalYear = currentFiscalYear._id;
-
-//         // Build base query with search filter
-//         const itemQuery = { 
-//             company: companyId, 
-//             fiscalYear: fiscalYear 
-//         };
-
-//         if (search) {
-//             itemQuery.$or = [
-//                 { name: new RegExp(search, 'i') },
-//                 { code: new RegExp(search, 'i') }
-//             ];
-//         }
-
-//         // Get items with pagination
-//         const items = await Item.find(itemQuery)
-//             .populate('category', 'name')
-//             .populate('unit', 'name')
-//             .limit(limit * 1)
-//             .skip((page - 1) * limit)
-//             .lean(); // Use lean for faster queries
-
-//         // Get all item IDs for batch queries
-//         const itemIds = items.map(item => item._id);
-
-//         // Batch fetch all related data in parallel
-//         const [
-//             purchaseBills,
-//             salesBills,
-//             stockAdjustments,
-//             purchaseReturnBills,
-//             salesReturnBills
-//         ] = await Promise.all([
-//             PurchaseBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             StockAdjustment.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             PurchaseReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean()
-//         ]);
-
-//         // Create lookup maps for faster access
-//         const purchaseMap = createItemQuantityMap(purchaseBills, 'items');
-//         const salesMap = createItemQuantityMap(salesBills, 'items');
-//         const adjustmentMap = createAdjustmentMap(stockAdjustments);
-//         const purchaseReturnMap = createItemQuantityMap(purchaseReturnBills, 'items');
-//         const salesReturnMap = createItemQuantityMap(salesReturnBills, 'items');
-
-//         // Process items in a single pass
-//         const processedItems = items.map(item => {
-//             const itemId = item._id.toString();
-
-//             // Get quantities from maps
-//             const totalQtyIn = purchaseMap[itemId] || 0;
-//             const totalSalesReturn = salesReturnMap[itemId] || 0;
-//             const totalSalesOut = salesMap[itemId] || 0;
-//             const totalPurchaseReturn = purchaseReturnMap[itemId] || 0;
-
-//             const adjustments = adjustmentMap[itemId] || { in: 0, out: 0 };
-
-//             // Get opening stock data
-//             const openingStockData = item.openingStockByFiscalYear.find(os =>
-//                 os.fiscalYear && os.fiscalYear.toString() === fiscalYear.toString()
-//             ) || {};
-
-//             const openingStock = openingStockData.openingStock || 0;
-//             const openingPurchasePrice = parseFloat(openingStockData.purchasePrice) || 0;
-//             const openingSalesPrice = openingStockData.salesPrice || 0;
-
-//             // Calculate average prices (simplified for performance)
-//             let avgPuPrice = openingPurchasePrice;
-//             let avgPrice = openingSalesPrice;
-
-//             if (item.stockEntries && item.stockEntries.length > 0) {
-//                 const stockData = item.stockEntries.reduce((acc, entry) => {
-//                     if (entry.quantity > 0) {
-//                         acc.totalPuValue += (entry.puPrice || 0) * entry.quantity;
-//                         acc.totalSalesValue += (entry.price || 0) * entry.quantity;
-//                         acc.totalQuantity += entry.quantity;
-//                     }
-//                     return acc;
-//                 }, { totalPuValue: 0, totalSalesValue: 0, totalQuantity: 0 });
-
-//                 if (stockData.totalQuantity > 0) {
-//                     avgPuPrice = (openingPurchasePrice * openingStock + stockData.totalPuValue) / 
-//                                 (openingStock + stockData.totalQuantity);
-//                     avgPrice = (openingSalesPrice * openingStock + stockData.totalSalesValue) / 
-//                               (openingStock + stockData.totalQuantity);
-//                 }
-//             }
-
-//             // Calculate total stock
-//             const totalStock = openingStock + totalQtyIn + totalSalesReturn + adjustments.in -
-//                 (totalSalesOut + totalPurchaseReturn + adjustments.out);
-
-//             return {
-//                 _id: item._id,
-//                 name: item.name,
-//                 code: item.code,
-//                 category: item.category ? item.category.name : null,
-//                 unit: item.unit ? item.unit.name : null,
-//                 minStock: item.minStock,
-//                 maxStock: item.maxStock,
-//                 openingStock,
-//                 totalQtyIn: totalQtyIn + totalSalesReturn + adjustments.in,
-//                 totalQtyOut: totalSalesOut + totalPurchaseReturn + adjustments.out,
-//                 stock: totalStock,
-//                 avgPuPrice,
-//                 avgPrice,
-//                 totalStockValuePurchase: totalStock * avgPuPrice,
-//                 totalStockValueSales: totalStock * avgPrice
-//             };
-//         });
-
-//         // Get total count for pagination
-//         const totalItems = await Item.countDocuments(itemQuery);
-
-//         res.json({
-//             success: true,
-//             company: {
-//                 _id: company._id,
-//                 name: company.name,
-//                 renewalDate: company.renewalDate,
-//                 dateFormat: company.dateFormat
-//             },
-//             fiscalYear: {
-//                 _id: currentFiscalYear._id,
-//                 name: currentFiscalYear.name,
-//                 startDate: currentFiscalYear.startDate,
-//                 endDate: currentFiscalYear.endDate,
-//                 isActive: currentFiscalYear.isActive
-//             },
-//             items: processedItems,
-//             pagination: {
-//                 current: page,
-//                 pages: Math.ceil(totalItems / limit),
-//                 total: totalItems
-//             },
-//             user: {
-//                 _id: req.user._id,
-//                 name: req.user.name
-//             }
-//         });
-//     } catch (error) {
-//         console.error('Error fetching stock status:', error);
-//         res.status(500).json({
-//             success: false,
-//             error: 'Server error',
-//             message: error.message
-//         });
-//     }
-// });
-
-// // Helper functions
-// function createItemQuantityMap(bills, itemsField) {
-//     const map = {};
-
-//     bills.forEach(bill => {
-//         bill[itemsField].forEach(billItem => {
-//             const itemId = billItem.item.toString();
-//             if (!map[itemId]) map[itemId] = 0;
-
-//             // Handle different field names in different bill types
-//             if (itemsField === 'items') {
-//                 map[itemId] += billItem.Altquantity || billItem.quantity || 0;
-//                 map[itemId] += billItem.Altbonus || 0;
-//             } else {
-//                 map[itemId] += billItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
-
-// function createAdjustmentMap(adjustments) {
-//     const map = {};
-
-//     adjustments.forEach(adj => {
-//         adj.items.forEach(adjItem => {
-//             const itemId = adjItem.item.toString();
-//             if (!map[itemId]) map[itemId] = { in: 0, out: 0 };
-
-//             if (adj.adjustmentType === 'xcess') {
-//                 map[itemId].in += adjItem.quantity || 0;
-//             } else if (adj.adjustmentType === 'short') {
-//                 map[itemId].out += adjItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
-
-
-// // Route to get stock status of all items (optimized)
-// router.get('/stock-status', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
-//     try {
-//         const companyId = req.session.currentCompany;
-//         const { showPurchaseValue, showSalesValue, page = 1, limit = 10, search = '' } = req.query;
-
-//         // Parse limit as integer with a maximum value of 1000 to prevent abuse
-//         const limitValue = Math.min(parseInt(limit));
-//         const pageValue = parseInt(page) || 1;
-
-//         // Get company and fiscal year
-//         const company = await Company.findById(companyId)
-//             .select('renewalDate fiscalYear dateFormat')
-//             .populate('fiscalYear');
-
-//         let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-//         let currentFiscalYear = fiscalYear 
-//             ? await FiscalYear.findById(fiscalYear) 
-//             : company.fiscalYear;
-
-//         if (!currentFiscalYear) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No fiscal year found in session or company.'
-//             });
-//         }
-
-//         fiscalYear = currentFiscalYear._id;
-
-//         // Build base query with search filter
-//         const itemQuery = { 
-//             company: companyId, 
-//             fiscalYear: fiscalYear 
-//         };
-
-//         if (search) {
-//             itemQuery.$or = [
-//                 { name: new RegExp(search, 'i') },
-//                 { code: new RegExp(search, 'i') }
-//             ];
-//         }
-
-//         // Get items with pagination
-//         const items = await Item.find(itemQuery)
-//             .populate('category', 'name')
-//             .populate('unit', 'name')
-//             .limit(limitValue)
-//             .skip((pageValue - 1) * limitValue)
-//             .lean(); // Use lean for faster queries
-
-//         // Get all item IDs for batch queries
-//         const itemIds = items.map(item => item._id);
-
-//         // Batch fetch all related data in parallel
-//         const [
-//             purchaseBills,
-//             salesBills,
-//             stockAdjustments,
-//             purchaseReturnBills,
-//             salesReturnBills
-//         ] = await Promise.all([
-//             PurchaseBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             StockAdjustment.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             PurchaseReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean()
-//         ]);
-
-//         // Create lookup maps for faster access
-//         const purchaseMap = createItemQuantityMap(purchaseBills, 'items');
-//         const salesMap = createItemQuantityMap(salesBills, 'items');
-//         const adjustmentMap = createAdjustmentMap(stockAdjustments);
-//         const purchaseReturnMap = createItemQuantityMap(purchaseReturnBills, 'items');
-//         const salesReturnMap = createItemQuantityMap(salesReturnBills, 'items');
-
-//         // Process items in a single pass
-//         const processedItems = items.map(item => {
-//             const itemId = item._id.toString();
-
-//             // Get quantities from maps
-//             const totalQtyIn = purchaseMap[itemId] || 0;
-//             const totalSalesReturn = salesReturnMap[itemId] || 0;
-//             const totalSalesOut = salesMap[itemId] || 0;
-//             const totalPurchaseReturn = purchaseReturnMap[itemId] || 0;
-
-//             const adjustments = adjustmentMap[itemId] || { in: 0, out: 0 };
-
-//             // Get opening stock data
-//             const openingStockData = item.openingStockByFiscalYear.find(os =>
-//                 os.fiscalYear && os.fiscalYear.toString() === fiscalYear.toString()
-//             ) || {};
-
-//             const openingStock = openingStockData.openingStock || 0;
-//             const openingPurchasePrice = parseFloat(openingStockData.purchasePrice) || 0;
-//             const openingSalesPrice = openingStockData.salesPrice || 0;
-
-//             // Calculate average prices (simplified for performance)
-//             let avgPuPrice = openingPurchasePrice;
-//             let avgPrice = openingSalesPrice;
-
-//             if (item.stockEntries && item.stockEntries.length > 0) {
-//                 const stockData = item.stockEntries.reduce((acc, entry) => {
-//                     if (entry.quantity > 0) {
-//                         acc.totalPuValue += (entry.puPrice || 0) * entry.quantity;
-//                         acc.totalSalesValue += (entry.price || 0) * entry.quantity;
-//                         acc.totalQuantity += entry.quantity;
-//                     }
-//                     return acc;
-//                 }, { totalPuValue: 0, totalSalesValue: 0, totalQuantity: 0 });
-
-//                 if (stockData.totalQuantity > 0) {
-//                     avgPuPrice = (openingPurchasePrice * openingStock + stockData.totalPuValue) / 
-//                                 (openingStock + stockData.totalQuantity);
-//                     avgPrice = (openingSalesPrice * openingStock + stockData.totalSalesValue) / 
-//                               (openingStock + stockData.totalQuantity);
-//                 }
-//             }
-
-//             // Calculate total stock
-//             const totalStock = openingStock + totalQtyIn + totalSalesReturn + adjustments.in -
-//                 (totalSalesOut + totalPurchaseReturn + adjustments.out);
-
-//             return {
-//                 _id: item._id,
-//                 name: item.name,
-//                 code: item.code,
-//                 category: item.category ? item.category.name : null,
-//                 unit: item.unit ? item.unit.name : null,
-//                 minStock: item.minStock,
-//                 maxStock: item.maxStock,
-//                 openingStock,
-//                 totalQtyIn: totalQtyIn + totalSalesReturn + adjustments.in,
-//                 totalQtyOut: totalSalesOut + totalPurchaseReturn + adjustments.out,
-//                 stock: totalStock,
-//                 avgPuPrice,
-//                 avgPrice,
-//                 totalStockValuePurchase: totalStock * avgPuPrice,
-//                 totalStockValueSales: totalStock * avgPrice
-//             };
-//         });
-
-//         // Get total count for pagination
-//         const totalItems = await Item.countDocuments(itemQuery);
-
-//         res.json({
-//             success: true,
-//             company: {
-//                 _id: company._id,
-//                 name: company.name,
-//                 renewalDate: company.renewalDate,
-//                 dateFormat: company.dateFormat
-//             },
-//             fiscalYear: {
-//                 _id: currentFiscalYear._id,
-//                 name: currentFiscalYear.name,
-//                 startDate: currentFiscalYear.startDate,
-//                 endDate: currentFiscalYear.endDate,
-//                 isActive: currentFiscalYear.isActive
-//             },
-//             items: processedItems,
-//             pagination: {
-//                 current: pageValue,
-//                 pages: Math.ceil(totalItems / limitValue),
-//                 total: totalItems
-//             },
-//             user: {
-//                 _id: req.user._id,
-//                 name: req.user.name
-//             }
-//         });
-//     } catch (error) {
-//         console.error('Error fetching stock status:', error);
-//         res.status(500).json({
-//             success: false,
-//             error: 'Server error',
-//             message: error.message
-//         });
-//     }
-// });
-
-// // Updated Helper functions with error handling
-// function createItemQuantityMap(bills, itemsField) {
-//     const map = {};
-
-//     bills.forEach(bill => {
-//         if (!bill[itemsField] || !Array.isArray(bill[itemsField])) return;
-
-//         bill[itemsField].forEach(billItem => {
-//             // Check if billItem and billItem.item exist
-//             if (!billItem || !billItem.item) return;
-
-//             const itemId = billItem.item.toString();
-//             if (!map[itemId]) map[itemId] = 0;
-
-//             // Handle different field names in different bill types
-//             if (itemsField === 'items') {
-//                 map[itemId] += billItem.Altquantity || billItem.quantity || 0;
-//                 map[itemId] += billItem.Altbonus || 0;
-//             } else {
-//                 map[itemId] += billItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
-
-// function createAdjustmentMap(adjustments) {
-//     const map = {};
-
-//     adjustments.forEach(adj => {
-//         if (!adj.items || !Array.isArray(adj.items)) return;
-
-//         adj.items.forEach(adjItem => {
-//             // Check if adjItem and adjItem.item exist
-//             if (!adjItem || !adjItem.item) return;
-
-//             const itemId = adjItem.item.toString();
-//             if (!map[itemId]) map[itemId] = { in: 0, out: 0 };
-
-//             if (adj.adjustmentType === 'xcess') {
-//                 map[itemId].in += adjItem.quantity || 0;
-//             } else if (adj.adjustmentType === 'short') {
-//                 map[itemId].out += adjItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
-
-
-// // Route to get stock status of all items (optimized)
-// router.get('/stock-status', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
-//     try {
-//         const companyId = req.session.currentCompany;
-//         const { showPurchaseValue, showSalesValue, page = 1, limit = 10, search = '' } = req.query;
-
-//         // Parse limit as integer with a maximum value of 1000 to prevent abuse
-//         const limitValue = Math.min(parseInt(limit));
-//         const pageValue = parseInt(page) || 1;
-
-//         // Get company and fiscal year
-//         const company = await Company.findById(companyId)
-//             .select('renewalDate fiscalYear dateFormat')
-//             .populate('fiscalYear');
-
-//         let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-//         let currentFiscalYear = fiscalYear 
-//             ? await FiscalYear.findById(fiscalYear) 
-//             : company.fiscalYear;
-
-//         if (!currentFiscalYear) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No fiscal year found in session or company.'
-//             });
-//         }
-
-//         fiscalYear = currentFiscalYear._id;
-
-//         // Build base query with search filter
-//         const itemQuery = { 
-//             company: companyId, 
-//             fiscalYear: fiscalYear 
-//         };
-
-//         if (search) {
-//             itemQuery.$or = [
-//                 { name: new RegExp(search, 'i') },
-//                 { code: new RegExp(search, 'i') }
-//             ];
-//         }
-
-//         // Get items with pagination
-//         const items = await Item.find(itemQuery)
-//             .populate('category', 'name')
-//             .populate('unit', 'name')
-//             .limit(limitValue)
-//             .skip((pageValue - 1) * limitValue)
-//             .lean();
-
-//         // Get all item IDs for batch queries
-//         const itemIds = items.map(item => item._id);
-
-//         // Batch fetch all related data in parallel
-//         const [
-//             purchaseBills,
-//             salesBills,
-//             stockAdjustments,
-//             purchaseReturnBills,
-//             salesReturnBills
-//         ] = await Promise.all([
-//             PurchaseBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             StockAdjustment.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             PurchaseReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean()
-//         ]);
-
-//         // Create lookup maps for faster access
-//         const purchaseMap = createItemQuantityMap(purchaseBills, 'items');
-//         const salesMap = createItemQuantityMap(salesBills, 'items');
-//         const adjustmentMap = createAdjustmentMap(stockAdjustments);
-//         const purchaseReturnMap = createItemQuantityMap(purchaseReturnBills, 'items');
-//         const salesReturnMap = createItemQuantityMap(salesReturnBills, 'items');
-
-//         // Create purchase price map for accurate average calculation
-//         const purchasePriceMap = createPurchasePriceMap(purchaseBills, 'items');
-
-//         // Process items in a single pass
-//         const processedItems = items.map(item => {
-//             const itemId = item._id.toString();
-
-//             // Get quantities from maps
-//             const totalQtyIn = purchaseMap[itemId] || 0;
-//             const totalSalesReturn = salesReturnMap[itemId] || 0;
-//             const totalSalesOut = salesMap[itemId] || 0;
-//             const totalPurchaseReturn = purchaseReturnMap[itemId] || 0;
-
-//             const adjustments = adjustmentMap[itemId] || { in: 0, out: 0 };
-
-//             // Get opening stock data
-//             const openingStockData = item.openingStockByFiscalYear.find(os =>
-//                 os.fiscalYear && os.fiscalYear.toString() === fiscalYear.toString()
-//             ) || {};
-
-//             const openingStock = openingStockData.openingStock || 0;
-//             const openingPurchasePrice = parseFloat(openingStockData.purchasePrice) || 0;
-//             const openingSalesPrice = openingStockData.salesPrice || 0;
-
-//             // Calculate average purchase price using the purchasePriceMap
-//             let avgPuPrice = openingPurchasePrice;
-//             let totalPurchaseValue = openingStock * openingPurchasePrice;
-//             let totalQuantity = openingStock;
-
-//             // Add purchase transactions from the current fiscal year
-//             if (purchasePriceMap[itemId]) {
-//                 purchasePriceMap[itemId].forEach(purchase => {
-//                     totalPurchaseValue += purchase.quantity * purchase.puPrice;
-//                     totalQuantity += purchase.quantity;
-//                 });
-//             }
-
-//             // Calculate weighted average purchase price
-//             if (totalQuantity > 0) {
-//                 avgPuPrice = totalPurchaseValue / totalQuantity;
-//             }
-
-//             // Calculate average sales price (simplified)
-//             let avgPrice = openingSalesPrice;
-//             if (item.stockEntries && item.stockEntries.length > 0) {
-//                 const salesData = item.stockEntries.reduce((acc, entry) => {
-//                     if (entry.quantity > 0) {
-//                         acc.totalSalesValue += (entry.price || 0) * entry.quantity;
-//                         acc.totalQuantity += entry.quantity;
-//                     }
-//                     return acc;
-//                 }, { totalSalesValue: 0, totalQuantity: 0 });
-
-//                 if (salesData.totalQuantity > 0) {
-//                     avgPrice = (openingSalesPrice * openingStock + salesData.totalSalesValue) / 
-//                               (openingStock + salesData.totalQuantity);
-//                 }
-//             }
-
-//             // Calculate total stock
-//             const totalStock = openingStock + totalQtyIn + totalSalesReturn + adjustments.in -
-//                 (totalSalesOut + totalPurchaseReturn + adjustments.out);
-
-//             return {
-//                 _id: item._id,
-//                 name: item.name,
-//                 code: item.code,
-//                 category: item.category ? item.category.name : null,
-//                 unit: item.unit ? item.unit.name : null,
-//                 minStock: item.minStock,
-//                 maxStock: item.maxStock,
-//                 openingStock,
-//                 totalQtyIn: totalQtyIn + totalSalesReturn + adjustments.in,
-//                 totalQtyOut: totalSalesOut + totalPurchaseReturn + adjustments.out,
-//                 stock: totalStock,
-//                 avgPuPrice,
-//                 avgPrice,
-//                 totalStockValuePurchase: totalStock * avgPuPrice,
-//                 totalStockValueSales: totalStock * avgPrice
-//             };
-//         });
-
-//         // Get total count for pagination
-//         const totalItems = await Item.countDocuments(itemQuery);
-
-//         res.json({
-//             success: true,
-//             company: {
-//                 _id: company._id,
-//                 name: company.name,
-//                 renewalDate: company.renewalDate,
-//                 dateFormat: company.dateFormat
-//             },
-//             fiscalYear: {
-//                 _id: currentFiscalYear._id,
-//                 name: currentFiscalYear.name,
-//                 startDate: currentFiscalYear.startDate,
-//                 endDate: currentFiscalYear.endDate,
-//                 isActive: currentFiscalYear.isActive
-//             },
-//             items: processedItems,
-//             pagination: {
-//                 current: pageValue,
-//                 pages: Math.ceil(totalItems / limitValue),
-//                 total: totalItems
-//             },
-//             user: {
-//                 _id: req.user._id,
-//                 name: req.user.name
-//             }
-//         });
-//     } catch (error) {
-//         console.error('Error fetching stock status:', error);
-//         res.status(500).json({
-//             success: false,
-//             error: 'Server error',
-//             message: error.message
-//         });
-//     }
-// });
-
-// // New helper function to create purchase price map
-// function createPurchasePriceMap(bills, itemsField) {
-//     const map = {};
-
-//     bills.forEach(bill => {
-//         if (!bill[itemsField] || !Array.isArray(bill[itemsField])) return;
-
-//         bill[itemsField].forEach(billItem => {
-//             // Check if billItem and billItem.item exist
-//             if (!billItem || !billItem.item) return;
-
-//             const itemId = billItem.item.toString();
-//             if (!map[itemId]) map[itemId] = [];
-
-//             // Get the actual purchase price (use AltpuPrice if available, otherwise puPrice)
-//             const puPrice = billItem.AltpuPrice !== undefined && billItem.AltpuPrice !== null 
-//                 ? billItem.AltpuPrice 
-//                 : billItem.puPrice || 0;
-
-//             // Get the actual quantity (use Altquantity if available, otherwise quantity)
-//             const quantity = billItem.Altquantity !== undefined && billItem.Altquantity !== null
-//                 ? billItem.Altquantity
-//                 : billItem.quantity || 0;
-
-//             // Add bonus quantity if available
-//             const totalQuantity = quantity + (billItem.Altbonus || billItem.bonus || 0);
-
-//             map[itemId].push({
-//                 puPrice: puPrice,
-//                 quantity: totalQuantity,
-//                 date: bill.date || new Date()
-//             });
-//         });
-//     });
-
-//     return map;
-// }
-
-// // Updated Helper functions with error handling
-// function createItemQuantityMap(bills, itemsField) {
-//     const map = {};
-
-//     bills.forEach(bill => {
-//         if (!bill[itemsField] || !Array.isArray(bill[itemsField])) return;
-
-//         bill[itemsField].forEach(billItem => {
-//             // Check if billItem and billItem.item exist
-//             if (!billItem || !billItem.item) return;
-
-//             const itemId = billItem.item.toString();
-//             if (!map[itemId]) map[itemId] = 0;
-
-//             // Handle different field names in different bill types
-//             if (itemsField === 'items') {
-//                 // Use Altquantity if available, otherwise quantity
-//                 const quantity = billItem.Altquantity !== undefined && billItem.Altquantity !== null
-//                     ? billItem.Altquantity
-//                     : billItem.quantity || 0;
-
-//                 // Add bonus quantity if available
-//                 const bonus = billItem.Altbonus !== undefined && billItem.Altbonus !== null
-//                     ? billItem.Altbonus
-//                     : billItem.bonus || 0;
-
-//                 map[itemId] += quantity + bonus;
-//             } else {
-//                 map[itemId] += billItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
-
-// function createAdjustmentMap(adjustments) {
-//     const map = {};
-
-//     adjustments.forEach(adj => {
-//         if (!adj.items || !Array.isArray(adj.items)) return;
-
-//         adj.items.forEach(adjItem => {
-//             // Check if adjItem and adjItem.item exist
-//             if (!adjItem || !adjItem.item) return;
-
-//             const itemId = adjItem.item.toString();
-//             if (!map[itemId]) map[itemId] = { in: 0, out: 0 };
-
-//             if (adj.adjustmentType === 'xcess') {
-//                 map[itemId].in += adjItem.quantity || 0;
-//             } else if (adj.adjustmentType === 'short') {
-//                 map[itemId].out += adjItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
-
-// // Route to get stock status of all items (optimized)
-// router.get('/stock-status', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
-//     try {
-//         const companyId = req.session.currentCompany;
-//         const { showPurchaseValue, showSalesValue, page = 1, limit = 10, search = '' } = req.query;
-
-//         // Parse limit as integer with a maximum value of 1000 to prevent abuse
-//         const limitValue = Math.min(parseInt(limit));
-//         const pageValue = parseInt(page) || 1;
-
-//         // Get company and fiscal year
-//         const company = await Company.findById(companyId)
-//             .select('renewalDate fiscalYear dateFormat')
-//             .populate('fiscalYear');
-
-//         let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-//         let currentFiscalYear = fiscalYear 
-//             ? await FiscalYear.findById(fiscalYear) 
-//             : company.fiscalYear;
-
-//         if (!currentFiscalYear) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No fiscal year found in session or company.'
-//             });
-//         }
-
-//         fiscalYear = currentFiscalYear._id;
-
-//         // Build base query with search filter
-//         const itemQuery = { 
-//             company: companyId, 
-//             fiscalYear: fiscalYear 
-//         };
-
-//         if (search) {
-//             itemQuery.$or = [
-//                 { name: new RegExp(search, 'i') },
-//                 { code: new RegExp(search, 'i') }
-//             ];
-//         }
-
-//         // Get items with pagination
-//         const items = await Item.find(itemQuery)
-//             .populate('category', 'name')
-//             .populate('unit', 'name')
-//             .limit(limitValue)
-//             .skip((pageValue - 1) * limitValue)
-//             .lean();
-
-//         // Get all item IDs for batch queries
-//         const itemIds = items.map(item => item._id);
-
-//         // Batch fetch all related data in parallel
-//         const [
-//             purchaseBills,
-//             salesBills,
-//             stockAdjustments,
-//             purchaseReturnBills,
-//             salesReturnBills
-//         ] = await Promise.all([
-//             PurchaseBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesBill.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             StockAdjustment.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             PurchaseReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean(),
-//             SalesReturn.find({ 
-//                 company: companyId, 
-//                 fiscalYear: fiscalYear,
-//                 'items.item': { $in: itemIds }
-//             }).lean()
-//         ]);
-
-//         // Create lookup maps for faster access
-//         const purchaseMap = createItemQuantityMap(purchaseBills, 'items');
-//         const salesMap = createItemQuantityMap(salesBills, 'items');
-//         const adjustmentMap = createAdjustmentMap(stockAdjustments);
-//         const purchaseReturnMap = createItemQuantityMap(purchaseReturnBills, 'items');
-//         const salesReturnMap = createItemQuantityMap(salesReturnBills, 'items');
-
-//         // Create purchase price map for accurate average calculation
-//         const purchasePriceMap = createPurchasePriceMap(purchaseBills, 'items');
-
-//         // Process items in a single pass
-//         const processedItems = await Promise.all(items.map(async (item) => {
-//             const itemId = item._id.toString();
-
-//             // Get quantities from maps
-//             const totalQtyIn = purchaseMap[itemId] || 0;
-//             const totalSalesReturn = salesReturnMap[itemId] || 0;
-//             const totalSalesOut = salesMap[itemId] || 0;
-//             const totalPurchaseReturn = purchaseReturnMap[itemId] || 0;
-
-//             const adjustments = adjustmentMap[itemId] || { in: 0, out: 0 };
-
-//             // Get opening stock data
-//             const openingStockData = item.openingStockByFiscalYear.find(os =>
-//                 os.fiscalYear && os.fiscalYear.toString() === fiscalYear.toString()
-//             ) || {};
-
-//             const openingStock = openingStockData.openingStock || 0;
-//             const openingPurchasePrice = parseFloat(openingStockData.purchasePrice) || 0;
-//             const openingSalesPrice = openingStockData.salesPrice || 0;
-
-//             // Calculate total stock
-//             const totalStock = openingStock + totalQtyIn + totalSalesReturn + adjustments.in -
-//                 (totalSalesOut + totalPurchaseReturn + adjustments.out);
-
-//             // Calculate stock value using FIFO method from stockEntries
-//             let totalStockValuePurchase = 0;
-//             let remainingStock = totalStock;
-
-//             // Sort stock entries by date (FIFO)
-//             if (item.stockEntries && item.stockEntries.length > 0) {
-//                 const sortedEntries = [...item.stockEntries].sort((a, b) => 
-//                     new Date(a.date) - new Date(b.date)
-//                 );
-
-//                 for (const entry of sortedEntries) {
-//                     if (remainingStock <= 0) break;
-
-//                     const entryQuantity = entry.quantity || 0;
-//                     const entryPuPrice = entry.puPrice || 0;
-
-//                     if (entryQuantity > 0) {
-//                         const quantityToUse = Math.min(remainingStock, entryQuantity);
-//                         totalStockValuePurchase += quantityToUse * entryPuPrice;
-//                         remainingStock -= quantityToUse;
-//                     }
-//                 }
-//             }
-
-//             // If there's still remaining stock after using all stock entries,
-//             // use the average purchase price for the remaining quantity
-//             if (remainingStock > 0) {
-//                 // Calculate average purchase price from purchase transactions
-//                 let avgPuPrice = openingPurchasePrice;
-//                 let totalPurchaseValue = openingStock * openingPurchasePrice;
-//                 let totalQuantity = openingStock;
-
-//                 // Add purchase transactions from the current fiscal year
-//                 if (purchasePriceMap[itemId]) {
-//                     purchasePriceMap[itemId].forEach(purchase => {
-//                         totalPurchaseValue += purchase.quantity * purchase.puPrice;
-//                         totalQuantity += purchase.quantity;
-//                     });
-//                 }
-
-//                 // Calculate weighted average purchase price
-//                 if (totalQuantity > 0) {
-//                     avgPuPrice = totalPurchaseValue / totalQuantity;
-//                 }
-
-//                 totalStockValuePurchase += remainingStock * avgPuPrice;
-//             }
-
-//             // Calculate average sales price (simplified)
-//             let avgPrice = openingSalesPrice;
-//             if (item.stockEntries && item.stockEntries.length > 0) {
-//                 const salesData = item.stockEntries.reduce((acc, entry) => {
-//                     if (entry.quantity > 0) {
-//                         acc.totalSalesValue += (entry.price || 0) * entry.quantity;
-//                         acc.totalQuantity += entry.quantity;
-//                     }
-//                     return acc;
-//                 }, { totalSalesValue: 0, totalQuantity: 0 });
-
-//                 if (salesData.totalQuantity > 0) {
-//                     avgPrice = (openingSalesPrice * openingStock + salesData.totalSalesValue) / 
-//                               (openingStock + salesData.totalQuantity);
-//                 }
-//             }
-
-//             // Calculate average purchase price for display
-//             let avgPuPrice = totalStock > 0 ? totalStockValuePurchase / totalStock : 0;
-
-//             return {
-//                 _id: item._id,
-//                 name: item.name,
-//                 code: item.code,
-//                 category: item.category ? item.category.name : null,
-//                 unit: item.unit ? item.unit.name : null,
-//                 minStock: item.minStock,
-//                 maxStock: item.maxStock,
-//                 openingStock,
-//                 totalQtyIn: totalQtyIn + totalSalesReturn + adjustments.in,
-//                 totalQtyOut: totalSalesOut + totalPurchaseReturn + adjustments.out,
-//                 stock: totalStock,
-//                 avgPuPrice,
-//                 avgPrice,
-//                 totalStockValuePurchase,
-//                 totalStockValueSales: totalStock * avgPrice
-//             };
-//         }));
-
-//         // Get total count for pagination
-//         const totalItems = await Item.countDocuments(itemQuery);
-
-//         res.json({
-//             success: true,
-//             company: {
-//                 _id: company._id,
-//                 name: company.name,
-//                 renewalDate: company.renewalDate,
-//                 dateFormat: company.dateFormat
-//             },
-//             fiscalYear: {
-//                 _id: currentFiscalYear._id,
-//                 name: currentFiscalYear.name,
-//                 startDate: currentFiscalYear.startDate,
-//                 endDate: currentFiscalYear.endDate,
-//                 isActive: currentFiscalYear.isActive
-//             },
-//             items: processedItems,
-//             pagination: {
-//                 current: pageValue,
-//                 pages: Math.ceil(totalItems / limitValue),
-//                 total: totalItems
-//             },
-//             user: {
-//                 _id: req.user._id,
-//                 name: req.user.name
-//             }
-//         });
-//     } catch (error) {
-//         console.error('Error fetching stock status:', error);
-//         res.status(500).json({
-//             success: false,
-//             error: 'Server error',
-//             message: error.message
-//         });
-//     }
-// });
-
-// // New helper function to create purchase price map
-// function createPurchasePriceMap(bills, itemsField) {
-//     const map = {};
-
-//     bills.forEach(bill => {
-//         if (!bill[itemsField] || !Array.isArray(bill[itemsField])) return;
-
-//         bill[itemsField].forEach(billItem => {
-//             // Check if billItem and billItem.item exist
-//             if (!billItem || !billItem.item) return;
-
-//             const itemId = billItem.item.toString();
-//             if (!map[itemId]) map[itemId] = [];
-
-//             // Get the actual purchase price (use AltpuPrice if available, otherwise puPrice)
-//             const puPrice = billItem.AltpuPrice !== undefined && billItem.AltpuPrice !== null 
-//                 ? billItem.AltpuPrice 
-//                 : billItem.puPrice || 0;
-
-//             // Get the actual quantity (use Altquantity if available, otherwise quantity)
-//             const quantity = billItem.Altquantity !== undefined && billItem.Altquantity !== null
-//                 ? billItem.Altquantity
-//                 : billItem.quantity || 0;
-
-//             // Add bonus quantity if available
-//             const totalQuantity = quantity + (billItem.Altbonus || billItem.bonus || 0);
-
-//             map[itemId].push({
-//                 puPrice: puPrice,
-//                 quantity: totalQuantity,
-//                 date: bill.date || new Date()
-//             });
-//         });
-//     });
-
-//     return map;
-// }
-
-// // Updated Helper functions with error handling
-// function createItemQuantityMap(bills, itemsField) {
-//     const map = {};
-
-//     bills.forEach(bill => {
-//         if (!bill[itemsField] || !Array.isArray(bill[itemsField])) return;
-
-//         bill[itemsField].forEach(billItem => {
-//             // Check if billItem and billItem.item exist
-//             if (!billItem || !billItem.item) return;
-
-//             const itemId = billItem.item.toString();
-//             if (!map[itemId]) map[itemId] = 0;
-
-//             // Handle different field names in different bill types
-//             if (itemsField === 'items') {
-//                 // Use Altquantity if available, otherwise quantity
-//                 const quantity = billItem.Altquantity !== undefined && billItem.Altquantity !== null
-//                     ? billItem.Altquantity
-//                     : billItem.quantity || 0;
-
-//                 // Add bonus quantity if available
-//                 const bonus = billItem.Altbonus !== undefined && billItem.Altbonus !== null
-//                     ? billItem.Altbonus
-//                     : billItem.bonus || 0;
-
-//                 map[itemId] += quantity + bonus;
-//             } else {
-//                 map[itemId] += billItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
-
-// function createAdjustmentMap(adjustments) {
-//     const map = {};
-
-//     adjustments.forEach(adj => {
-//         if (!adj.items || !Array.isArray(adj.items)) return;
-
-//         adj.items.forEach(adjItem => {
-//             // Check if adjItem and adjItem.item exist
-//             if (!adjItem || !adjItem.item) return;
-
-//             const itemId = adjItem.item.toString();
-//             if (!map[itemId]) map[itemId] = { in: 0, out: 0 };
-
-//             if (adj.adjustmentType === 'xcess') {
-//                 map[itemId].in += adjItem.quantity || 0;
-//             } else if (adj.adjustmentType === 'short') {
-//                 map[itemId].out += adjItem.quantity || 0;
-//             }
-//         });
-//     });
-
-//     return map;
-// }
 
 // Route to get stock status of all items (optimized)
 router.get('/stock-status', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {

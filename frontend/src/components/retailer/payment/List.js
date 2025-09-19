@@ -2,11 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../Header';
-// import NepaliDate from 'nepali-date';
 import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import Loader from '../../Loader';
-// import '../../../stylesheet/retailer/payment/List.css';
 
 const PaymentsList = () => {
     const { draftSave, setDraftSave, clearDraft } = usePageNotRefreshContext();
@@ -36,6 +34,27 @@ const PaymentsList = () => {
                 isAdminOrSupervisor: false
             }
         };
+    });
+
+    const [searchQuery, setSearchQuery] = useState(() => {
+        if (draftSave && draftSave.paymentsSearch) {
+            return draftSave.paymentsSearch.searchQuery || '';
+        }
+        return '';
+    });
+
+    const [paymentAccountFilter, setPaymentAccountFilter] = useState(() => {
+        if (draftSave && draftSave.paymentsSearch) {
+            return draftSave.paymentsSearch.paymentAccountFilter || '';
+        }
+        return '';
+    });
+
+    const [selectedRowIndex, setSelectedRowIndex] = useState(() => {
+        if (draftSave && draftSave.paymentsSearch) {
+            return draftSave.paymentsSearch.selectedRowIndex || 0;
+        }
+        return 0;
     });
 
     // Fetch company and fiscal year info when component mounts
@@ -76,13 +95,9 @@ const PaymentsList = () => {
         fetchInitialData();
     }, []);
 
-
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [paymentAccountFilter, setPaymentAccountFilter] = useState('');
     const [totalDebit, setTotalDebit] = useState(0);
-    const [selectedRowIndex, setSelectedRowIndex] = useState(0);
     const [filteredPayments, setFilteredPayments] = useState([]);
 
     const fromDateRef = useRef(null);
@@ -99,14 +114,18 @@ const PaymentsList = () => {
         withCredentials: true,
     });
 
+    // Save data and search state to draft context
     useEffect(() => {
-        if (data.payments.length > 0 || data.fromDate || data.toDate) {
-            setDraftSave({
-                ...draftSave,
-                paymentsData: data
-            });
-        }
-    }, [data]);
+        setDraftSave({
+            ...draftSave,
+            paymentsData: data,
+            paymentsSearch: {
+                searchQuery,
+                paymentAccountFilter,
+                selectedRowIndex
+            }
+        });
+    }, [data, searchQuery, paymentAccountFilter, selectedRowIndex]);
 
     // Fetch data when generate report is clicked
     useEffect(() => {
@@ -122,7 +141,10 @@ const PaymentsList = () => {
                 const response = await api.get(`/api/retailer/payments/register?${params.toString()}`);
                 setData(response.data.data);
                 setError(null);
-                setSelectedRowIndex(0); // Reset selection when new data loads
+                // Don't reset selection when new data loads if we have a saved position
+                if (!draftSave?.paymentsSearch?.selectedRowIndex) {
+                    setSelectedRowIndex(0);
+                }
             } catch (err) {
                 setError(err.response?.data?.error || 'Failed to fetch payments');
             } finally {
@@ -150,8 +172,10 @@ const PaymentsList = () => {
         });
 
         setFilteredPayments(filtered);
-        // Reset selected row when filters change
-        setSelectedRowIndex(0);
+        // Reset selected row when filters change, but only if we don't have a saved position
+        if (!draftSave?.paymentsSearch?.selectedRowIndex) {
+            setSelectedRowIndex(0);
+        }
     }, [data.payments, searchQuery, paymentAccountFilter]);
 
     // Calculate totals when filtered payments change
@@ -218,6 +242,14 @@ const PaymentsList = () => {
     const handleDateChange = (e) => {
         const { name, value } = e.target;
         setData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSearchChange = (e) => {
+        setSearchQuery(e.target.value);
+    };
+
+    const handlePaymentAccountFilterChange = (e) => {
+        setPaymentAccountFilter(e.target.value);
     };
 
     const handleGenerateReport = () => {
@@ -478,7 +510,7 @@ const PaymentsList = () => {
                                             ref={searchInputRef}
                                             placeholder="Search by voucher number, account or user..."
                                             value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            onChange={handleSearchChange}
                                             disabled={data.payments.length === 0}
                                             autoComplete='off'
                                         />
@@ -501,7 +533,7 @@ const PaymentsList = () => {
                                         id="paymentAccountFilter"
                                         ref={paymentAccountFilterRef}
                                         value={paymentAccountFilter}
-                                        onChange={(e) => setPaymentAccountFilter(e.target.value)}
+                                        onChange={handlePaymentAccountFilterChange}
                                         disabled={data.payments.length === 0}
                                     >
                                         <option value="">All</option>

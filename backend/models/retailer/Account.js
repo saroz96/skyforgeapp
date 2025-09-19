@@ -62,6 +62,9 @@ const accountSchema = new mongoose.Schema({
         type: Number,
         unique: true
     }, // 4-digit unique item number
+    creditLimit: {
+        type: Number
+    },
     openingBalanceByFiscalYear: [openingBalanceByFiscalYearSchema],
     closingBalanceByFiscalYear: [closingBalanceByFiscalYearSchema],
     initialOpeningBalance: {
@@ -83,7 +86,7 @@ const accountSchema = new mongoose.Schema({
             default: Date.now()
         }
     },
-    
+
     openingBalance: {
         fiscalYear: {
             type: mongoose.Schema.Types.ObjectId,
@@ -126,7 +129,7 @@ const accountSchema = new mongoose.Schema({
             ref: 'Transaction'
         }
     ],
-    
+
     fiscalYear: {
         type: [mongoose.Schema.Types.ObjectId], // Array of ObjectIds
         ref: 'FiscalYear',

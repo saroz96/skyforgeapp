@@ -11,13 +11,28 @@ import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const AddSalesQuotation = () => {
     const { salesQuotationDraftSave, setSalesQuotationDraftSave, clearSalesQuotationDraft } = usePageNotRefreshContext();
+    const [transactionSettings, setTransactionSettings] = useState({
+        displayTransactions: false,
+        displayTransactionsForPurchase: false,
+        displayTransactionsForSalesReturn: false,
+        displayTransactionsForPurchaseReturn: false
+    });
     const navigate = useNavigate();
     const [printAfterSave, setPrintAfterSave] = useState(
         localStorage.getItem('printAfterSave') === 'true' || false
     );
+    const [showAccountCreationModal, setShowAccountCreationModal] = useState(false);
+    const [showItemsModal, setShowItemsModal] = useState(false);
+    const [pollInterval, setPollInterval] = useState(null);
+
+    const continueButtonRef = useRef(null);
+    const [transactionCache, setTransactionCache] = useState(new Map());
+    const [loadingItems, setLoadingItems] = useState(new Set());
+    const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
     const transactionDateRef = useRef(null);
     const [isInitialDataLoaded, setIsInitialDataLoaded] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -80,6 +95,56 @@ const AddSalesQuotation = () => {
         withCredentials: true,
     });
 
+    // Add function to fetch items
+    const fetchItems = async () => {
+        try {
+            const response = await api.get('/api/retailer/items');
+            if (response.data.success) {
+                const sortedItems = response.data.items.sort((a, b) => a.name.localeCompare(b.name));
+                setAllItems(sortedItems);
+
+                // Update filtered items based on current search
+                if (itemSearchRef.current?.value) {
+                    handleItemSearch({ target: { value: itemSearchRef.current.value } });
+                }
+            }
+        } catch (error) {
+            console.error('Error fetching items:', error);
+        }
+    };
+
+    useEffect(() => {
+        const fetchTransactionSettings = async () => {
+            try {
+                const response = await api.get('/api/retailer/get-display-sales-transactions');
+                if (response.data.success) {
+                    setTransactionSettings(response.data.data);
+                }
+            } catch (error) {
+                console.error('Error fetching transaction settings:', error);
+            }
+        };
+        fetchTransactionSettings();
+    }, []);
+
+    useEffect(() => {
+        if (showItemsModal) {
+            const interval = setInterval(fetchItems, 2000); // Poll every 2 seconds
+            setPollInterval(interval);
+        } else {
+            if (pollInterval) {
+                clearInterval(pollInterval);
+                setPollInterval(null);
+            }
+        }
+
+        return () => {
+            if (pollInterval) {
+                clearInterval(pollInterval);
+            }
+        };
+    }, [showItemsModal]);
+
     useEffect(() => {
         // Save draft to session storage whenever form data or items change
         if (formData.accountId || items.length > 0) {
@@ -102,6 +167,20 @@ const AddSalesQuotation = () => {
         window.addEventListener('keydown', handF9leKeyDown);
         return () => {
             window.removeEventListener('keydown', handF9leKeyDown);
+        };
+    }, []);
+
+    useEffect(() => {
+        const handleF6KeyForItems = (e) => {
+            if (e.key === 'F6' && document.activeElement === itemSearchRef.current) {
+                e.preventDefault();
+                setShowItemsModal(true);
+            }
+        };
+
+        window.addEventListener('keydown', handleF6KeyForItems);
+        return () => {
+            window.removeEventListener('keydown', handleF6KeyForItems);
         };
     }, []);
 
@@ -204,7 +283,7 @@ const AddSalesQuotation = () => {
         setFilteredItems(filtered);
     };
 
-    const addItemToBill = (item) => {
+    const addItemToBill = async (item) => {
 
         const sortedStockEntries = item.stockEntries.sort((a, b) => new Date(a.date) - new Date(b.date));
         const firstStockEntry = sortedStockEntries[0] || {};
@@ -228,6 +307,51 @@ const AddSalesQuotation = () => {
         setItems([...items, newItem]);
         setShowItemDropdown(false);
         itemSearchRef.current.value = '';
+
+        // Update the transaction fetching part for SALES QUOTATION
+        if (transactionSettings.displayTransactions && formData.accountId) {
+            const cacheKey = `${item._id}-${formData.accountId}`;
+
+            // Check cache first
+            if (transactionCache.has(cacheKey)) {
+                const cachedTransactions = transactionCache.get(cacheKey);
+                if (cachedTransactions.length > 0) {
+                    setTransactions(cachedTransactions);
+                    setShowTransactionModal(true);
+                    return;
+                }
+            }
+
+            try {
+                setIsLoadingTransactions(true);
+
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+                const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`, {
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeoutId);
+
+                if (response.data.success) {
+                    setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+
+                    if (response.data.data.transactions.length > 0) {
+                        setTransactions(response.data.data.transactions);
+                        setShowTransactionModal(true);
+                        return;
+                    }
+                }
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    console.error('Error fetching transactions:', error);
+                }
+            } finally {
+                setIsLoadingTransactions(false);
+            }
+        }
+
 
         setTimeout(() => {
             const descriptionInput = document.getElementById(`description-${items.length}`);
@@ -286,6 +410,15 @@ const AddSalesQuotation = () => {
             document.removeEventListener('mousedown', handleClickOutside);
         };
     }, []);
+
+    useEffect(() => {
+        if (showTransactionModal && continueButtonRef.current) {
+            const timer = setTimeout(() => {
+                continueButtonRef.current.focus();
+            }, 100);
+            return () => clearTimeout(timer);
+        }
+    }, [showTransactionModal]);
 
     const calculateTotal = (itemsToCalculate = items) => {
         let subTotal = 0;
@@ -352,15 +485,58 @@ const AddSalesQuotation = () => {
         });
     };
 
+    // Update the fetch function
     const fetchLastTransactions = async (itemId) => {
+        if (!formData.accountId) {
+            setNotification({
+                show: true,
+                message: 'Please select an account first',
+                type: 'error'
+            });
+            return;
+        }
+
+        setLoadingItems(prev => new Set(prev).add(itemId));
+        setIsLoadingTransactions(true);
+
         try {
-            const response = await api.get(`/api/retailer/transactions/${itemId}/${formData.accountId}/salesQuotation`);
-            setTransactions(response.data);
-            setShowTransactionModal(true);
+            const cacheKey = `${itemId}-${formData.accountId}`;
+
+            if (transactionCache.has(cacheKey)) {
+                const cachedTransactions = transactionCache.get(cacheKey);
+                setTransactions(cachedTransactions);
+                setShowTransactionModal(true);
+                return;
+            }
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+            const response = await api.get(`/api/retailer/transactions/${itemId}/${formData.accountId}/Sales`, {
+                signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+
+            if (response.data.success) {
+                setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
+                setTransactions(response.data.data.transactions);
+                setShowTransactionModal(true);
+            }
         } catch (error) {
-            console.error('Error fetching transactions:', error);
+            if (error.name !== 'AbortError') {
+                console.error('Error fetching transactions:', error);
+            }
+        } finally {
+            setLoadingItems(prev => {
+                const newSet = new Set(prev);
+                newSet.delete(itemId);
+                return newSet;
+            });
+            setIsLoadingTransactions(false);
         }
     };
+
 
     const resetForm = async () => {
         try {
@@ -514,6 +690,70 @@ const AddSalesQuotation = () => {
                 inputs[currentIndex + 1].focus();
             }
         }
+    };
+
+    const fetchAccounts = async () => {
+        try {
+            const response = await api.get('/api/retailer/fetchlatest/accounts');
+            const sortedAccounts = response.data.sort((a, b) => a.name.localeCompare(b.name));
+            setAccounts(sortedAccounts);
+            setFilteredAccounts(sortedAccounts);
+        } catch (error) {
+            console.error('Error fetching accounts:', error);
+            setNotification({
+                show: true,
+                message: 'Error refreshing accounts',
+                type: 'error'
+            });
+        }
+    };
+
+    const handleTransactionModalClose = () => {
+        setShowTransactionModal(false);
+
+        // Focus on quantity field of the last added item
+        setTimeout(() => {
+            if (items.length > 0) {
+                const descriptionInput = document.getElementById(`description-${items.length - 1}`);
+                if (descriptionInput) {
+                    descriptionInput.focus();
+                    descriptionInput.select();
+                }
+            }
+        }, 100);
+    };
+
+    useEffect(() => {
+  const handleGlobalKeyDown = (e) => {
+    if (showTransactionModal) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleTransactionModalClose();
+      }
+    } else if (showAccountCreationModal && e.key === 'Escape') {
+      e.preventDefault();
+      setShowAccountCreationModal(false);
+      setShowAccountModal(true);
+    } else if (showAccountModal && e.key === 'F6') {
+      e.preventDefault();
+      setShowAccountCreationModal(true);
+      setShowAccountModal(false);
+    }
+  };
+
+  document.addEventListener('keydown', handleGlobalKeyDown);
+  return () => {
+    document.removeEventListener('keydown', handleGlobalKeyDown);
+  };
+}, [showTransactionModal, showAccountCreationModal, showAccountModal, handleTransactionModalClose]);
+
+
+    const handleAccountCreationModalClose = () => {
+        setShowAccountCreationModal(false);
+        setShowAccountModal(true);
+
+        // Refresh accounts data
+        fetchAccounts();
     };
 
     const printQuotationImmediately = async (quotationId) => {
@@ -1064,6 +1304,12 @@ const AddSalesQuotation = () => {
                                             }
                                         }}
                                     />
+                                    <AccountBalanceDisplay
+                                        accountId={formData.accountId}
+                                        api={api}
+                                        compact={true}
+                                        dateFormat={company.dateFormat}
+                                    />
                                     <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                                 </div>
 
@@ -1198,6 +1444,19 @@ const AddSalesQuotation = () => {
                                                 </td>
                                                 <td className="item-amount">{item.amount}</td>
                                                 <td className="text-center">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-info py-0 px-1"
+                                                        onClick={() => fetchLastTransactions(item.item)}
+                                                        title="View last transactions"
+                                                        disabled={isLoadingTransactions}
+                                                    >
+                                                        {isLoadingTransactions ? (
+                                                            <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" style={{ width: "10px", height: "10px" }}></span>
+                                                        ) : (
+                                                            <i className="bi bi-clock-history"></i>
+                                                        )}
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         className="btn btn-sm btn-danger py-0 px-1"
@@ -1834,71 +2093,197 @@ const AddSalesQuotation = () => {
             }
 
             {/* Transaction Modal */}
-            {
-                showTransactionModal && (
-                    <div className="modal fade show" id="transactionModal" tabIndex="-1" style={{ display: 'block' }}>
-                        <div className="modal-dialog modal-xl modal-dialog-centered">
-                            <div className="modal-content">
-                                <div className="modal-header">
-                                    <h5 className="modal-title" id="transactionModalLabel">Last Transactions</h5>
-                                    <button type="button" className="close" onClick={() => setShowTransactionModal(false)}>
-                                        <span aria-hidden="true">&times;</span>
-                                    </button>
-                                </div>
-                                <div className="modal-body">
-                                    <div className="table-responsive">
-                                        <table className="table table-sm table-hover mb-0">
-                                            <thead>
-                                                <tr className="sticky-top bg-light">
-                                                    <th>S.N.</th>
-                                                    <th>Date</th>
-                                                    <th>Quot. No.</th>
-                                                    <th>Type</th>
-                                                    <th>A/c Type</th>
-                                                    <th>Pay.Mode</th>
-                                                    <th>Qty.</th>
-                                                    <th>Unit</th>
-                                                    <th>Rate</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {transactions.map((transaction, index) => (
+            {showTransactionModal && (
+                <div className="modal fade show" id="transactionModal" tabIndex="-1" style={{ display: 'block' }} role="dialog" aria-labelledby="transactionModalLabel" aria-modal="true">
+                    <div className="modal-dialog modal-xl modal-dialog-centered">
+                        <div className="modal-content">
+                            <div className="modal-header">
+                                <h5 className="modal-title" id="transactionModalLabel">Last Transactions</h5>
+                                <button
+                                    type="button"
+                                    className="close"
+                                    onClick={handleTransactionModalClose}
+                                    aria-label="Close"
+                                >
+                                    <span aria-hidden="true">&times;</span>
+                                </button>
+                            </div>
+                            <div className="modal-body p-0">
+                                <div className="table-responsive" style={{ maxHeight: '400px', overflowY: 'auto' }}>
+                                    <table className="table table-sm table-hover mb-0">
+                                        <thead>
+                                            <tr className="sticky-top bg-light" style={{ top: 0 }}>
+                                                <th style={{ width: '5%' }}>S.N.</th>
+                                                <th style={{ width: '15%' }}>Date</th>
+                                                <th style={{ width: '15%' }}>Inv. No.</th>
+                                                <th style={{ width: '10%' }}>Type</th>
+                                                <th style={{ width: '10%' }}>A/c Type</th>
+                                                <th style={{ width: '10%' }}>Pay.Mode</th>
+                                                <th style={{ width: '10%' }}>Qty.</th>
+                                                <th style={{ width: '10%' }}>Unit</th>
+                                                <th style={{ width: '15%' }}>Rate</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {transactions.length > 0 ? (
+                                                transactions.map((transaction, index) => (
                                                     <tr
                                                         key={index}
                                                         style={{ cursor: 'pointer' }}
                                                         onClick={() => {
-                                                            navigate(`/retailer/sales-quotation/${transaction.billId._id}/print`);
+                                                            if (transaction.billId && transaction.billId._id) {
+                                                                navigate(`/retailer/sales/${transaction.billId._id}/print`);
+                                                            } else if (transaction.purchaseBillId && transaction.purchaseBillId._id) {
+                                                                navigate(`/bills/${transaction.purchaseBillId._id}/print`);
+                                                            }
                                                         }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                if (transaction.billId && transaction.billId._id) {
+                                                                    navigate(`/bills/${transaction.billId._id}/print`);
+                                                                } else if (transaction.purchaseBillId && transaction.purchaseBillId._id) {
+                                                                    navigate(`/bills/${transaction.purchaseBillId._id}/print`);
+                                                                }
+                                                            } else if (e.key === 'Tab') {
+                                                                e.preventDefault();
+                                                                continueButtonRef.current?.focus();
+                                                            }
+                                                        }}
+                                                        tabIndex={0}
                                                     >
                                                         <td>{index + 1}</td>
-                                                        <td>{new Date(transaction.date).toLocaleDateString()}</td>
-                                                        <td>{transaction.billNumber}</td>
-                                                        <td>{transaction.type}</td>
-                                                        <td>{transaction.purchaseSalesType}</td>
-                                                        <td>{transaction.paymentMode}</td>
-                                                        <td>{transaction.quantity}</td>
+                                                        <td>
+                                                            {transaction.date ?
+                                                                new Date(transaction.date).toLocaleDateString() :
+                                                                'N/A'
+                                                            }
+                                                        </td>
+                                                        <td>{transaction.billNumber || 'N/A'}</td>
+                                                        <td>{transaction.type || 'N/A'}</td>
+                                                        <td>{transaction.purchaseSalesType || 'N/A'}</td>
+                                                        <td>{transaction.paymentMode || 'N/A'}</td>
+                                                        <td>{transaction.quantity || 0}</td>
                                                         <td>{transaction.unit?.name || 'N/A'}</td>
-                                                        <td>Rs.{Math.round(transaction.price * 100) / 100}</td>
+                                                        <td>Rs.{transaction.price ? Math.round(transaction.price * 100) / 100 : 0}</td>
                                                     </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
+                                                ))
+                                            ) : (
+                                                <tr>
+                                                    <td colSpan="9" className="text-center text-muted py-3">
+                                                        No previous transactions found
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {/* Show row count information */}
+                                {transactions.length > 5 && (
+                                    <div className="text-center small text-muted mt-2">
+                                        Showing {transactions.length} transactions. Scroll to see more.
                                     </div>
-                                </div>
-                                <div className="modal-footer">
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary"
-                                        onClick={() => setShowTransactionModal(false)}
-                                    >
-                                        Close
-                                    </button>
-                                </div>
+                                )}
+                            </div>
+                            <div className="modal-footer">
+                                <button
+                                    ref={continueButtonRef}
+                                    type="button"
+                                    className="btn btn-primary"
+                                    onClick={handleTransactionModalClose}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleTransactionModalClose();
+                                        } else if (e.key === 'Tab' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            // Loop back to first transaction row
+                                            const firstTransactionRow = document.querySelector('tbody tr');
+                                            if (firstTransactionRow) {
+                                                firstTransactionRow.focus();
+                                            }
+                                        }
+                                    }}
+                                >
+                                    Continue
+                                </button>
                             </div>
                         </div>
                     </div>
-                )
-            }
+                </div>
+            )}
+
+            {showAccountCreationModal && (
+                <div className="modal fade show" tabIndex="-1" style={{ display: 'block', backgroundColor: 'rgba(0,0,0,0.7)' }}>
+                    <div className="modal-dialog modal-fullscreen">
+                        <div className="modal-content" style={{ height: '95vh', margin: '2.5vh auto' }}>
+                            <div className="modal-header bg-primary text-white">
+                                <h5 className="modal-title">Create New Account</h5>
+                                <div className="d-flex align-items-center">
+                                    <button
+                                        type="button"
+                                        className="btn-close btn-close-white"
+                                        onClick={handleAccountCreationModalClose}
+                                    ></button>
+                                </div>
+                            </div>
+                            <div className="modal-body p-0">
+                                <iframe
+                                    src="/retailer/accounts"
+                                    title="Account Creation"
+                                    style={{ width: '100%', height: '100%', border: 'none' }}
+                                />
+                            </div>
+                            <div className="modal-footer bg-light">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={handleAccountCreationModalClose}
+                                >
+                                    <i className="bi bi-arrow-left me-2"></i>Close
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Items Modal */}
+            {showItemsModal && (
+                <div className="modal fade show" tabIndex="-1" style={{ display: 'block', backgroundColor: 'rgba(0,0,0,0.7)' }}>
+                    <div className="modal-dialog modal-fullscreen">
+                        <div className="modal-content" style={{ height: '95vh', margin: '2.5vh auto' }}>
+                            <div className="modal-header bg-primary text-white">
+                                <h5 className="modal-title">Create New Item</h5>
+                                <div className="d-flex align-items-center">
+                                    <button
+                                        type="button"
+                                        className="btn-close btn-close-white"
+                                        onClick={() => setShowItemsModal(false)}
+                                    ></button>
+                                </div>
+                            </div>
+                            <div className="modal-body p-0">
+                                <iframe
+                                    src="/retailer/items"
+                                    title="Item Creation"
+                                    style={{ width: '100%', height: '100%', border: 'none' }}
+                                />
+                            </div>
+                            <div className="modal-footer bg-light">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => setShowItemsModal(false)}
+                                >
+                                    <i className="bi bi-arrow-left me-2"></i>Close
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Product modal */}
             {showProductModal && (

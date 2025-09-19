@@ -101,6 +101,8 @@ import PurchaseReturnVoucherNumber from './components/retailer/purchaseReturn/Vo
 import InvoiceWiseProfitLossReport from './components/retailer/InvoiceProfitLossReport';
 import DailyProfit from './components/retailer/dailyProfitAnalysis/DailyProfit';
 import DailyProfitResult from './components/retailer/dailyProfitAnalysis/DailyProfitResult';
+import AddDebitNote from './components/retailer/debitNote/AddDebitNote';
+import DebitNoteRegister from './components/retailer/debitNote/List';
 
 function AppContent() {
   const { currentUser } = useAuth();
@@ -775,6 +777,26 @@ function AppContent() {
                 </ProtectedRoute>
               }
             />
+            {/**======================================================*/}
+
+            {/**===================== Journal Voucher ================ */}
+            <Route
+              path="/retailer/debit-note"
+              element={
+                <ProtectedRoute>
+                  <AddDebitNote />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/retailer/debit-note/register"
+              element={
+                <ProtectedRoute>
+                  <DebitNoteRegister />
+                </ProtectedRoute>
+              }
+            />
+
             {/**======================================================*/}
 
 

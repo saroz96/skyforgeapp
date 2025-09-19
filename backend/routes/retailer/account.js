@@ -17,8 +17,6 @@ const fs = require('fs');
 const exceljs = require('exceljs');
 const multer = require('multer');
 
-
-
 router.get('/contacts', async (req, res) => {
     try {
         const companyId = req.session.currentCompany;
@@ -335,7 +333,7 @@ router.post('/companies', isLoggedIn, ensureAuthenticated, ensureCompanySelected
             });
         }
 
-        const { name, address, phone, ward, pan, email, contactperson, openingBalance, companyGroups } = req.body;
+        const { name, address, phone, ward, pan, email, contactperson, openingBalance, creditLimit, companyGroups } = req.body;
         const companyId = req.session.currentCompany;
 
         // Input validation
@@ -431,6 +429,7 @@ router.post('/companies', isLoggedIn, ensureAuthenticated, ensureCompanySelected
             pan,
             email,
             contactperson,
+            creditLimit,
             companyGroups,
             initialOpeningBalance: {
                 date: currentFiscalYear.startDate,
@@ -495,7 +494,7 @@ router.put('/companies/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelec
         }
 
         const { id } = req.params;
-        const { name, address, ward, phone, pan, contactperson, email, companyGroups, openingBalance } = req.body;
+        const { name, address, ward, phone, pan, contactperson, email, companyGroups, openingBalance, creditLimit } = req.body;
         const companyId = req.session.currentCompany;
 
         // Validate input
@@ -600,6 +599,7 @@ router.put('/companies/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelec
                 contactperson,
                 email,
                 companyGroups,
+                creditLimit,
                 initialOpeningBalance: {
                     date: currentFiscalYear.startDate,
                     amount: openingBalanceAmount,

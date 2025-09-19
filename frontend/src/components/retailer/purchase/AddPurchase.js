@@ -11,6 +11,7 @@ import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/retailer/purchase/AddPurchase.css'
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 
 const AddPurchase = () => {
@@ -22,6 +23,10 @@ const AddPurchase = () => {
         displayTransactionsForSalesReturn: false,
         displayTransactionsForPurchaseReturn: false
     });
+    const [showAccountCreationModal, setShowAccountCreationModal] = useState(false);
+    const [showItemsModal, setShowItemsModal] = useState(false);
+    const [pollInterval, setPollInterval] = useState(null);
+
     const [showProductModal, setShowProductModal] = useState(false);
     const [loadingItems, setLoadingItems] = useState(new Set());
     const continueButtonRef = useRef(null);
@@ -115,6 +120,42 @@ const AddPurchase = () => {
     const accountModalRef = useRef(null);
     const transactionModalRef = useRef(null);
 
+    // Add function to fetch items
+    const fetchItems = async () => {
+        try {
+            const response = await api.get('/api/retailer/items');
+            if (response.data.success) {
+                const sortedItems = response.data.items.sort((a, b) => a.name.localeCompare(b.name));
+                setAllItems(sortedItems);
+
+                // Update filtered items based on current search
+                if (itemSearchRef.current?.value) {
+                    handleItemSearch({ target: { value: itemSearchRef.current.value } });
+                }
+            }
+        } catch (error) {
+            console.error('Error fetching items:', error);
+        }
+    };
+
+    useEffect(() => {
+        if (showItemsModal) {
+            const interval = setInterval(fetchItems, 2000); // Poll every 2 seconds
+            setPollInterval(interval);
+        } else {
+            if (pollInterval) {
+                clearInterval(pollInterval);
+                setPollInterval(null);
+            }
+        }
+
+        return () => {
+            if (pollInterval) {
+                clearInterval(pollInterval);
+            }
+        };
+    }, [showItemsModal]);
+
     useEffect(() => {
         // Save draft to session storage whenever form data or items change
         if (formData.accountId || items.length > 0) {
@@ -141,6 +182,51 @@ const AddPurchase = () => {
     }, []);
 
     useEffect(() => {
+        const handleF6Key = (e) => {
+            if (e.key === 'F6' && showAccountModal) {
+                e.preventDefault();
+                setShowAccountCreationModal(true);
+                setShowAccountModal(false);
+            }
+        };
+
+        window.addEventListener('keydown', handleF6Key);
+        return () => {
+            window.removeEventListener('keydown', handleF6Key);
+        };
+    }, [showAccountModal]);
+
+    useEffect(() => {
+        const handleF6KeyForItems = (e) => {
+            if (e.key === 'F6' && document.activeElement === itemSearchRef.current) {
+                e.preventDefault();
+                setShowItemsModal(true);
+            }
+        };
+
+        window.addEventListener('keydown', handleF6KeyForItems);
+        return () => {
+            window.removeEventListener('keydown', handleF6KeyForItems);
+        };
+    }, []);
+
+    const fetchAccounts = async () => {
+        try {
+            const response = await api.get('/api/retailer/fetchlatest/accounts');
+            const sortedAccounts = response.data.sort((a, b) => a.name.localeCompare(b.name));
+            setAccounts(sortedAccounts);
+            setFilteredAccounts(sortedAccounts);
+        } catch (error) {
+            console.error('Error fetching accounts:', error);
+            setNotification({
+                show: true,
+                message: 'Error refreshing accounts',
+                type: 'error'
+            });
+        }
+    };
+
+    useEffect(() => {
         // Fetch initial data
         const fetchInitialData = async () => {
             try {
@@ -155,6 +241,7 @@ const AddPurchase = () => {
                 setCompany(data.data.company);
                 setAllItems(sortedItems);
                 setAccounts(sortedAccounts);
+                // fetchAccounts()
                 setStores(data.data.stores || []);
                 setRacksByStore(data.data.racksByStore || {});
                 setNextBillNumber(data.data.nextPurchaseBillNumber);
@@ -446,7 +533,100 @@ const AddPurchase = () => {
         };
     }, []);
 
+    // const calculateTotal = (itemsToCalculate = items) => {
+    //     let subTotal = 0;
+    //     let taxableAmount = 0;
+    //     let nonTaxableAmount = 0;
+    //     let totalCCAmount = 0;
+    //     let taxableCCAmount = 0;
+    //     let nonTaxableCCAmount = 0;
+
+    //     itemsToCalculate.forEach(item => {
+    //         subTotal += parseFloat(item.amount) || 0;
+    //         totalCCAmount += parseFloat(item.itemCCAmount) || 0;
+
+    //         if (item.vatStatus === 'vatable') {
+    //             taxableAmount += parseFloat(item.amount) || 0;
+    //             taxableCCAmount += parseFloat(item.itemCCAmount) || 0;
+    //         } else {
+    //             nonTaxableAmount += parseFloat(item.amount) || 0;
+    //             nonTaxableCCAmount += parseFloat(item.itemCCAmount) || 0;
+    //         }
+    //     });
+
+    //     const discountPercentage = parseFloat(formData.discountPercentage) || 0;
+    //     const discountAmount = parseFloat(formData.discountAmount) || 0;
+
+    //     const discountForTaxable = (taxableAmount * discountPercentage) / 100;
+    //     const discountForNonTaxable = (nonTaxableAmount * discountPercentage) / 100;
+
+    //     const finalTaxableAmount = taxableAmount - discountForTaxable + taxableCCAmount;
+    //     const finalNonTaxableAmount = nonTaxableAmount - discountForNonTaxable + nonTaxableCCAmount;
+
+    //     let vatAmount = 0;
+    //     if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
+    //         vatAmount = (finalTaxableAmount * formData.vatPercentage) / 100;
+    //     }
+
+    //     let totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount;
+    //     let roundOffAmount = 0;
+    //     let autoRoundOffAmount = 0;
+
+    //     // Calculate auto round-off amount (for display purposes)
+    //     if (roundOffPurchase) {
+    //         const roundedTotal = Math.round(totalAmount);
+    //         autoRoundOffAmount = roundedTotal - totalAmount;
+    //     }
+
+    //     // Apply round-off logic
+    //     if (roundOffPurchase && !manualRoundOffOverride) {
+    //         // Auto round-off is enabled and no manual override
+    //         roundOffAmount = autoRoundOffAmount;
+    //         totalAmount += roundOffAmount;
+    //     } else {
+    //         // Manual round-off (either auto is disabled OR manual override is active)
+    //         roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
+    //         totalAmount += roundOffAmount;
+    //     }
+
+    //     return {
+    //         subTotal,
+    //         taxableAmount: finalTaxableAmount,
+    //         nonTaxableAmount: finalNonTaxableAmount,
+    //         vatAmount,
+    //         totalAmount,
+    //         totalCCAmount,
+    //         roundOffAmount,
+    //         autoRoundOffAmount // For display purposes
+    //     };
+    // };
+
+    // const handleDiscountPercentageChange = (e) => {
+    //     const value = parseFloat(e.target.value) || 0;
+    //     const subTotal = calculateTotal().subTotal;
+    //     const discountAmount = (subTotal * value) / 100;
+
+    //     setFormData({
+    //         ...formData,
+    //         discountPercentage: value,
+    //         discountAmount: discountAmount.toFixed(2)
+    //     });
+    // };
+
+    // const handleDiscountAmountChange = (e) => {
+    //     const value = parseFloat(e.target.value) || 0;
+    //     const subTotal = calculateTotal().subTotal;
+    //     const discountPercentage = subTotal > 0 ? (value / subTotal) * 100 : 0;
+
+    //     setFormData({
+    //         ...formData,
+    //         discountAmount: value,
+    //         discountPercentage: discountPercentage.toFixed(2)
+    //     });
+    // };
+
     const calculateTotal = (itemsToCalculate = items) => {
+        // Initialize all amounts with proper precision
         let subTotal = 0;
         let taxableAmount = 0;
         let nonTaxableAmount = 0;
@@ -454,88 +634,158 @@ const AddPurchase = () => {
         let taxableCCAmount = 0;
         let nonTaxableCCAmount = 0;
 
+        // Calculate item amounts with proper rounding
         itemsToCalculate.forEach(item => {
-            subTotal += parseFloat(item.amount) || 0;
-            totalCCAmount += parseFloat(item.itemCCAmount) || 0;
+            const itemAmount = parseFloat(item.amount) || 0;
+            const itemCCAmount = parseFloat(item.itemCCAmount) || 0;
+
+            subTotal = preciseAdd(subTotal, itemAmount);
+            totalCCAmount = preciseAdd(totalCCAmount, itemCCAmount);
 
             if (item.vatStatus === 'vatable') {
-                taxableAmount += parseFloat(item.amount) || 0;
-                taxableCCAmount += parseFloat(item.itemCCAmount) || 0;
+                taxableAmount = preciseAdd(taxableAmount, itemAmount);
+                taxableCCAmount = preciseAdd(taxableCCAmount, itemCCAmount);
             } else {
-                nonTaxableAmount += parseFloat(item.amount) || 0;
-                nonTaxableCCAmount += parseFloat(item.itemCCAmount) || 0;
+                nonTaxableAmount = preciseAdd(nonTaxableAmount, itemAmount);
+                nonTaxableCCAmount = preciseAdd(nonTaxableCCAmount, itemCCAmount);
             }
         });
 
         const discountPercentage = parseFloat(formData.discountPercentage) || 0;
         const discountAmount = parseFloat(formData.discountAmount) || 0;
 
-        const discountForTaxable = (taxableAmount * discountPercentage) / 100;
-        const discountForNonTaxable = (nonTaxableAmount * discountPercentage) / 100;
+        // Calculate effective discount (prioritize discount amount if both are provided)
+        let effectiveDiscount = 0;
+        let discountForTaxable = 0;
+        let discountForNonTaxable = 0;
 
-        const finalTaxableAmount = taxableAmount - discountForTaxable + taxableCCAmount;
-        const finalNonTaxableAmount = nonTaxableAmount - discountForNonTaxable + nonTaxableCCAmount;
+        if (discountAmount > 0) {
+            // Use discount amount directly
+            effectiveDiscount = discountAmount;
 
-        let vatAmount = 0;
-        if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
-            vatAmount = (finalTaxableAmount * formData.vatPercentage) / 100;
+            // Allocate discount proportionally between taxable and non-taxable amounts
+            if (subTotal > 0) {
+                const taxableRatio = taxableAmount / subTotal;
+                const nonTaxableRatio = nonTaxableAmount / subTotal;
+
+                discountForTaxable = preciseMultiply(effectiveDiscount, taxableRatio);
+                discountForNonTaxable = preciseMultiply(effectiveDiscount, nonTaxableRatio);
+            }
+        } else if (discountPercentage > 0) {
+            // Use discount percentage
+            discountForTaxable = preciseMultiply(taxableAmount, discountPercentage / 100);
+            discountForNonTaxable = preciseMultiply(nonTaxableAmount, discountPercentage / 100);
+            effectiveDiscount = preciseAdd(discountForTaxable, discountForNonTaxable);
         }
 
-        let totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount;
+        // Apply discount and add CC amounts
+        const finalTaxableAmount = preciseSubtract(
+            preciseAdd(taxableAmount, taxableCCAmount),
+            discountForTaxable
+        );
+
+        const finalNonTaxableAmount = preciseSubtract(
+            preciseAdd(nonTaxableAmount, nonTaxableCCAmount),
+            discountForNonTaxable
+        );
+
+        // Calculate VAT
+        let vatAmount = 0;
+        if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
+            vatAmount = preciseMultiply(finalTaxableAmount, formData.vatPercentage / 100);
+        }
+
+        // Calculate total before round-off
+        let totalBeforeRoundOff = preciseAdd(
+            preciseAdd(finalTaxableAmount, finalNonTaxableAmount),
+            vatAmount
+        );
+
+        // Handle round-off
         let roundOffAmount = 0;
         let autoRoundOffAmount = 0;
 
-        // Calculate auto round-off amount (for display purposes)
         if (roundOffPurchase) {
-            const roundedTotal = Math.round(totalAmount);
-            autoRoundOffAmount = roundedTotal - totalAmount;
+            const roundedTotal = Math.round(totalBeforeRoundOff);
+            autoRoundOffAmount = preciseSubtract(roundedTotal, totalBeforeRoundOff);
         }
 
         // Apply round-off logic
         if (roundOffPurchase && !manualRoundOffOverride) {
-            // Auto round-off is enabled and no manual override
             roundOffAmount = autoRoundOffAmount;
-            totalAmount += roundOffAmount;
         } else {
-            // Manual round-off (either auto is disabled OR manual override is active)
             roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
-            totalAmount += roundOffAmount;
         }
 
+        const totalAmount = preciseAdd(totalBeforeRoundOff, roundOffAmount);
+
         return {
-            subTotal,
-            taxableAmount: finalTaxableAmount,
-            nonTaxableAmount: finalNonTaxableAmount,
-            vatAmount,
-            totalAmount,
-            totalCCAmount,
-            roundOffAmount,
-            autoRoundOffAmount // For display purposes
+            subTotal: preciseRound(subTotal, 2),
+            taxableAmount: preciseRound(finalTaxableAmount, 2),
+            nonTaxableAmount: preciseRound(finalNonTaxableAmount, 2),
+            vatAmount: preciseRound(vatAmount, 2),
+            totalAmount: preciseRound(totalAmount, 2),
+            totalCCAmount: preciseRound(totalCCAmount, 2),
+            discountAmount: preciseRound(effectiveDiscount, 2),
+            roundOffAmount: preciseRound(roundOffAmount, 2),
+            autoRoundOffAmount: preciseRound(autoRoundOffAmount, 2)
         };
     };
 
     const handleDiscountPercentageChange = (e) => {
         const value = parseFloat(e.target.value) || 0;
+
+        // Validate percentage range
+        const validatedValue = Math.min(Math.max(value, 0), 100);
+
+        // Calculate discount amount based on subtotal
         const subTotal = calculateTotal().subTotal;
-        const discountAmount = (subTotal * value) / 100;
+        const discountAmount = preciseMultiply(subTotal, validatedValue / 100);
 
         setFormData({
             ...formData,
-            discountPercentage: value,
-            discountAmount: discountAmount.toFixed(2)
+            discountPercentage: validatedValue,
+            discountAmount: preciseRound(discountAmount, 2)
         });
     };
 
     const handleDiscountAmountChange = (e) => {
         const value = parseFloat(e.target.value) || 0;
         const subTotal = calculateTotal().subTotal;
-        const discountPercentage = subTotal > 0 ? (value / subTotal) * 100 : 0;
+
+        // Validate discount amount doesn't exceed subtotal
+        const validatedValue = Math.min(Math.max(value, 0), subTotal);
+
+        // Calculate discount percentage
+        const discountPercentage = subTotal > 0 ?
+            preciseMultiply(validatedValue / subTotal, 100) : 0;
 
         setFormData({
             ...formData,
-            discountAmount: value,
-            discountPercentage: discountPercentage.toFixed(2)
+            discountAmount: validatedValue,
+            discountPercentage: preciseRound(discountPercentage, 2)
         });
+    };
+
+    // Precision utility functions
+    const preciseAdd = (a, b) => {
+        return parseFloat((parseFloat(a) + parseFloat(b)).toFixed(10));
+    };
+
+    const preciseSubtract = (a, b) => {
+        return parseFloat((parseFloat(a) - parseFloat(b)).toFixed(10));
+    };
+
+    const preciseMultiply = (a, b) => {
+        return parseFloat((parseFloat(a) * parseFloat(b)).toFixed(10));
+    };
+
+    const preciseDivide = (a, b) => {
+        return b !== 0 ? parseFloat((parseFloat(a) / parseFloat(b)).toFixed(10)) : 0;
+    };
+
+    const preciseRound = (value, decimals = 2) => {
+        return parseFloat(value.toFixed(decimals));
     };
 
     const fetchLastTransactions = async (itemId, index) => {
@@ -805,6 +1055,7 @@ const AddPurchase = () => {
         setIsSaving(true);
 
         try {
+
             // Calculate all values before submission
             const calculatedValues = calculateTotal();
 
@@ -975,6 +1226,38 @@ const AddPurchase = () => {
             window.removeEventListener('keydown', handF9leKeyDown);
         };
     }, []);
+
+    useEffect(() => {
+        const handleGlobalKeyDown = (e) => {
+            if (showTransactionModal) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleTransactionModalClose();
+                }
+            } else if (showAccountCreationModal && e.key === 'Escape') {
+                e.preventDefault();
+                setShowAccountCreationModal(false);
+                setShowAccountModal(true);
+            } else if (showAccountModal && e.key === 'F6') {
+                e.preventDefault();
+                setShowAccountCreationModal(true);
+                setShowAccountModal(false);
+            }
+        };
+
+        document.addEventListener('keydown', handleGlobalKeyDown);
+        return () => {
+            document.removeEventListener('keydown', handleGlobalKeyDown);
+        };
+    }, [showTransactionModal, showAccountCreationModal, showAccountModal, handleTransactionModalClose]);
+
+    const handleAccountCreationModalClose = () => {
+        setShowAccountCreationModal(false);
+        setShowAccountModal(true);
+
+        // Refresh accounts data
+        fetchAccounts();
+    };
 
     return (
         <div className="container-fluid">
@@ -1202,26 +1485,6 @@ const AddPurchase = () => {
                                 </select>
                             </div>
 
-                            {/* <div className="col">
-                                <label htmlFor="partyBillNumber">Party Inv. No:</label>
-                                <input
-                                    type="text"
-                                    className="form-control"
-                                    id="partyBillNumber"
-                                    name="partyBillNumber"
-                                    value={formData.partyBillNumber}
-                                    onChange={(e) => setFormData({ ...formData, partyBillNumber: e.target.value })}
-                                    autoComplete='off'
-                                    tabIndex={0}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            document.getElementById('isVatExempt')?.focus(); // Explicitly focus next field
-                                        }
-                                    }}
-                                    required
-                                />
-                            </div> */}
                             <div className="col">
                                 <label htmlFor="partyBillNumber">Party Inv. No:</label>
                                 <input
@@ -1303,6 +1566,14 @@ const AddPurchase = () => {
                                             handleKeyDown(e, 'fieldId');
                                         }
                                     }}
+                                />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    newTransactionAmount={parseFloat(totals.totalAmount) || 0}
+                                    compact={true}
+                                    transactionType="receipt" // Add this prop
+                                    dateFormat={company.dateFormat}
                                 />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>
@@ -1588,7 +1859,7 @@ const AddPurchase = () => {
                                     type="text"
                                     id="itemSearch"
                                     className="form-control"
-                                    placeholder="Search for an item"
+                                    placeholder="Search item (Press F6 to create new item)"
                                     autoComplete='off'
                                     onChange={(e) => {
                                         handleItemSearch(e);
@@ -2053,6 +2324,7 @@ const AddPurchase = () => {
                         <div className="modal-content" style={{ height: '500px' }}>
                             <div className="modal-header">
                                 <h5 className="modal-title" id="accountModalLabel">Select an Account</h5>
+                                <small className="ms-auto text-muted">Press F6 to create new account</small>
                                 <button type="button" className="btn-close" onClick={() => setShowAccountModal(false)}></button>
                             </div>
                             <div className="p-3 bg-white sticky-top">
@@ -2217,7 +2489,6 @@ const AddPurchase = () => {
                 </div>
             )}
 
-
             {showTransactionModal && (
                 <div className="modal fade show" id="transactionModal" tabIndex="-1" style={{ display: 'block' }} role="dialog" aria-labelledby="transactionModalLabel" aria-modal="true">
                     <div className="modal-dialog modal-xl modal-dialog-centered">
@@ -2363,6 +2634,7 @@ const AddPurchase = () => {
                     </div>
                 </div>
             )}
+
             {/* Sales Price Modal */}
             {showSalesPriceModal && (
                 <div className="modal fade show" id="setSalesPriceModal" tabIndex="-1" style={{ display: 'block' }}>
@@ -2612,6 +2884,78 @@ const AddPurchase = () => {
                     </div>
                 </div>
             )}
+
+            {showAccountCreationModal && (
+                <div className="modal fade show" tabIndex="-1" style={{ display: 'block', backgroundColor: 'rgba(0,0,0,0.7)' }}>
+                    <div className="modal-dialog modal-fullscreen">
+                        <div className="modal-content" style={{ height: '95vh', margin: '2.5vh auto' }}>
+                            <div className="modal-header bg-primary text-white">
+                                <h5 className="modal-title">Create New Account</h5>
+                                <div className="d-flex align-items-center">
+                                    <button
+                                        type="button"
+                                        className="btn-close btn-close-white"
+                                        onClick={handleAccountCreationModalClose}
+                                    ></button>
+                                </div>
+                            </div>
+                            <div className="modal-body p-0">
+                                <iframe
+                                    src="/retailer/accounts"
+                                    title="Account Creation"
+                                    style={{ width: '100%', height: '100%', border: 'none' }}
+                                />
+                            </div>
+                            <div className="modal-footer bg-light">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={handleAccountCreationModalClose}
+                                >
+                                    <i className="bi bi-arrow-left me-2"></i>Close
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Items Modal */}
+            {showItemsModal && (
+                <div className="modal fade show" tabIndex="-1" style={{ display: 'block', backgroundColor: 'rgba(0,0,0,0.7)' }}>
+                    <div className="modal-dialog modal-fullscreen">
+                        <div className="modal-content" style={{ height: '95vh', margin: '2.5vh auto' }}>
+                            <div className="modal-header bg-primary text-white">
+                                <h5 className="modal-title">Create New Item</h5>
+                                <div className="d-flex align-items-center">
+                                    <button
+                                        type="button"
+                                        className="btn-close btn-close-white"
+                                        onClick={() => setShowItemsModal(false)}
+                                    ></button>
+                                </div>
+                            </div>
+                            <div className="modal-body p-0">
+                                <iframe
+                                    src="/retailer/items"
+                                    title="Item Creation"
+                                    style={{ width: '100%', height: '100%', border: 'none' }}
+                                />
+                            </div>
+                            <div className="modal-footer bg-light">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => setShowItemsModal(false)}
+                                >
+                                    <i className="bi bi-arrow-left me-2"></i>Close
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Product modal */}
             {showProductModal && (
                 <ProductModal onClose={() => setShowProductModal(false)} />

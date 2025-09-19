@@ -295,7 +295,6 @@ const Statement = () => {
         }
         setShouldFetch(true);
     };
-
     const handlePrint = () => {
         const rowsToPrint = document.querySelectorAll('.statement-row');
 
@@ -306,95 +305,94 @@ const Statement = () => {
 
         const printWindow = window.open("", "_blank");
         const printHeader = `
-            <div class="print-header">
-                    <h1 style="text-align:center;text-decoration:underline;">Statement</h1>
-                <h1>${data.currentCompanyName || 'Company Name'}</h1>
-                <p>
-                    ${data.company?.address || ''}-${data.company?.ward || ''}, ${data.company?.city || ''},
-                </p>
-                <hr>
-            </div>
-        `;
+        <div class="print-header">
+                <h1 style="text-align:center;text-decoration:underline;">Statement</h1>
+            <h1>${data.currentCompanyName || 'Company Name'}</h1>
+            <p>
+                ${data.company?.address || ''}-${data.company?.ward || ''}, ${data.company?.city || ''},
+            </p>
+            <hr>
+        </div>
+    `;
 
         let tableContent = `
-        <style>
-            @page {
-                size: A4 landscape;
-                margin: 10mm;
-            }
-            body { 
-                font-family: Arial, sans-serif; 
-                font-size: 10px; 
-                margin: 0;
-                padding: 10mm;
-            }
-            table { 
-                width: 100%; 
-                border-collapse: collapse; 
-                page-break-inside: auto;
-            }
-            tr { 
-                page-break-inside: avoid; 
-                page-break-after: auto; 
-            }
-            th, td { 
-                border: 1px solid #000; 
-                padding: 4px; 
-                text-align: left; 
-                white-space: nowrap;
-            }
-            th { 
-                background-color: #f2f2f2 !important; 
-                -webkit-print-color-adjust: exact; 
-            }
-            .print-header { 
-                text-align: center; 
-                margin-bottom: 15px; 
-            }
-            .nowrap {
-                white-space: nowrap;
-            }
-            .text-end {
-                text-align: right;
-            }
-                .statement-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 10px;
-        padding: 0 20px;
-        font-size:10px
-    }
-        </style>
-        ${printHeader}
-      <div class="statement-header">
-    <div><strong>Party Name:</strong> ${data.partyName}</div>
-    <div><strong>From:</strong> ${data.fromDate} To:</strong> ${data.toDate}</div>
-</div>
-        <table>
-            <thead>
-                <tr>
-                    <th class="nowrap">Date</th>
-                    <th class="nowrap">Vch. No.</th>
-                    <th class="nowrap">Vch. Type</th>
-                    <th class="nowrap">Pay Mode</th>
-                    <th class="nowrap">Account</th>
-                    <th class="nowrap">Debit</th>
-                    <th class="nowrap">Credit</th>
-                    <th class="nowrap">Balance</th>
-                </tr>
-            </thead>
-            <tbody>
-        `;
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 10mm;
+        }
+        body { 
+            font-family: Arial, sans-serif; 
+            font-size: 10px; 
+            margin: 0;
+            padding: 10mm;
+        }
+        table { 
+            width: 100%; 
+            border-collapse: collapse; 
+            page-break-inside: auto;
+        }
+        tr { 
+            page-break-inside: avoid; 
+            page-break-after: auto; 
+        }
+        th, td { 
+            border: 1px solid #000; 
+            padding: 4px; 
+            text-align: left; 
+            white-space: nowrap;
+        }
+        th { 
+            background-color: #f2f2f2 !important; 
+            -webkit-print-color-adjust: exact; 
+        }
+        .print-header { 
+            text-align: center; 
+            margin-bottom: 15px; 
+        }
+        .nowrap {
+            white-space: nowrap;
+        }
+        .text-end {
+            text-align: right;
+        }
+        .statement-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 0 20px;
+            font-size:10px
+        }
+    </style>
+    ${printHeader}
+    <div class="statement-header">
+        <div><strong>Party Name:</strong> ${data.partyName}</div>
+        <div><strong>From:</strong> ${data.fromDate} To:</strong> ${data.toDate}</div>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th class="nowrap">Date</th>
+                <th class="nowrap">Vch. No.</th>
+                <th class="nowrap">Vch. Type</th>
+                <th class="nowrap">Pay Mode</th>
+                <th class="nowrap">Account</th>
+                <th class="nowrap">Debit</th>
+                <th class="nowrap">Credit</th>
+                <th class="nowrap">Balance</th>
+            </tr>
+        </thead>
+        <tbody>
+    `;
 
-        let balance = 0; // Start with opening balance
-
-
+        let balance = data.openingBalance; // Start with opening balance
 
         // Add statement rows
-        data.statement.forEach(item => {
-            balance += (item.debit || 0) - (item.credit || 0);
-            tableContent += `
+        data.statement.forEach((item, index) => {
+            // For the first row, show opening balance
+            if (index === 0) {
+                tableContent += `
             <tr>
                 <td class="nowrap">${new Date(item.date).toLocaleDateString()}</td>
                 <td class="nowrap">${item.billNumber || ''}</td>
@@ -408,40 +406,56 @@ const Statement = () => {
                 <td class="text-end">${formatBalance(balance)}</td>
             </tr>
             `;
+            } else {
+                balance += (item.debit || 0) - (item.credit || 0);
+                tableContent += `
+            <tr>
+                <td class="nowrap">${new Date(item.date).toLocaleDateString()}</td>
+                <td class="nowrap">${item.billNumber || ''}</td>
+                <td class="nowrap">${item.type}</td>
+                <td class="nowrap">${item.paymentMode || ''}</td>
+                <td class="nowrap">${item.accountType?.name || item.purchaseSalesType || item.journalAccountType || item.purchaseSalesReturnType || item.drCrNoteAccountType || item.paymentReceiptAccountType || 'Opening'}
+                    ${item.partyBillNumber || ''}
+                </td>
+                <td class="text-end">${item.debit ? parseFloat(item.debit).toFixed(2) : '0.00'}</td>
+                <td class="text-end">${item.credit ? parseFloat(item.credit).toFixed(2) : '0.00'}</td>
+                <td class="text-end">${formatBalance(balance)}</td>
+            </tr>
+            `;
+            }
         });
 
         // Add totals row
         tableContent += `
-            <tr style="font-weight:bold; border-top: 2px solid #000;">
-                <td colspan="5">Totals</td>
-                <td class="text-end">${data.totalDebit.toFixed(2)}</td>
-                <td class="text-end">${data.totalCredit.toFixed(2)}</td>
-                <td class="text-end">${formatBalance(balance)}</td>
-            </tr>
-            </tbody>
-        </table>
-        `;
+        <tr style="font-weight:bold; border-top: 2px solid #000;">
+            <td colspan="5">Totals</td>
+            <td class="text-end">${data.totalDebit.toFixed(2)}</td>
+            <td class="text-end">${data.totalCredit.toFixed(2)}</td>
+            <td class="text-end">${formatBalance(balance)}</td>
+        </tr>
+        </tbody>
+    </table>
+    `;
 
         printWindow.document.write(`
-        <html>
-            <head>
-                <title>Statement</title>
-            </head>
-            <body>
-                ${tableContent}
-                <script>
-                    window.onload = function() {
-                        setTimeout(function() {
-                            window.print();
-                        }, 200);
-                    };
-                <\/script>
-            </body>
-        </html>
-        `);
+    <html>
+        <head>
+            <title>Statement</title>
+        </head>
+        <body>
+            ${tableContent}
+            <script>
+                window.onload = function() {
+                    setTimeout(function() {
+                        window.print();
+                    }, 200);
+                };
+            <\/script>
+        </body>
+    </html>
+    `);
         printWindow.document.close();
     };
-
     const formatBalance = (amount) => {
         return amount > 0 ? `${amount.toFixed(2)} Dr` : `${(-amount).toFixed(2)} Cr`;
     };

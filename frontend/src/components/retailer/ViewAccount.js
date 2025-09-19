@@ -118,10 +118,14 @@ const AccountDetails = () => {
                                         : account.companyGroups?.name || 'No Group'}
                                 </ListGroup.Item>
                                 <ListGroup.Item>
-                                    <strong>Opening Balance:</strong>
+                                    <strong>Op. Bal:</strong>
                                     {currentOpeningBalance ?
                                         `${currentOpeningBalance.amount} ${currentOpeningBalance.type}` :
                                         '0 Dr'}
+                                </ListGroup.Item>
+                                <ListGroup.Item>
+                                    <strong>Credit Limit:</strong>
+                                    {account.creditLimit || 'N/A'}
                                 </ListGroup.Item>
                                 <ListGroup.Item>
                                     <strong>Pan No.:</strong> {account.pan || 'N/A'}

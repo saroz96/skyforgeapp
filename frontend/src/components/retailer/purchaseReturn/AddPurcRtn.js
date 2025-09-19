@@ -10,6 +10,7 @@ import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 // import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const AddPurcRtn = () => {
     const navigate = useNavigate();
@@ -1111,6 +1112,13 @@ const AddPurcRtn = () => {
                                         }
                                     }}
                                 />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    newTransactionAmount={parseFloat(totals.totalAmount) || 0}
+                                    compact={true}
+                                    dateFormat={company.dateFormat}
+                                />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>
 
@@ -1699,6 +1707,7 @@ const AddPurcRtn = () => {
                                     className="form-control form-control-sm"
                                     placeholder="Search Account"
                                     autoFocus
+                                    autoComplete='off'
                                     onChange={handleAccountSearch}
                                     onKeyDown={(e) => {
                                         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

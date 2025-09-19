@@ -48,29 +48,16 @@ router.get('/items', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ens
             composition
         ] = await Promise.all([
             Company.findById(companyId).select('renewalDate fiscalYear dateFormat vatEnabled').lean(),
-            // Item.find({
-            //     company: companyId,
-            //     $or: [
-            //         { originalFiscalYear: req.session.currentFiscalYear?.id || null },
-            //         {
-            //             fiscalYear: req.session.currentFiscalYear?.id || null,
-            //             originalFiscalYear: { $lt: req.session.currentFiscalYear?.id || null }
-            //         }
-            //     ]
-            // })
-            //     .populate('category', 'name')
-            //     .populate('itemsCompany', 'name')
-            //     .populate('unit', 'name')
-            //     .populate('mainUnit', 'name')
-            //     .populate('composition', 'name uniqueNumber')
-            //     .lean(),
             Item.find({ company: companyId })
                 .populate('category', 'name')
                 .populate('itemsCompany', 'name')
                 .populate('unit', 'name')
                 .populate('mainUnit', 'name')
                 .populate('composition', 'name uniqueNumber')
-                .populate('stockEntries')
+                .populate({
+                    path: 'stockEntries',
+                    select: 'quantity' // Include relevant stock fields
+                })
                 .lean(),
             Category.find({ company: companyId }).lean(),
             itemsCompany.find({ company: companyId }).lean(),
@@ -91,7 +78,12 @@ router.get('/items', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ens
         // Add hasTransactions flag
         const itemsWithFlags = items.map(item => ({
             ...item,
-            hasTransactions: transactionItemIds.has(item._id.toString()) ? 'true' : 'false'
+            hasTransactions: transactionItemIds.has(item._id.toString()) ? 'true' : 'false',
+             currentStock: item.stockEntries && item.stockEntries.length > 0
+                ? item.stockEntries[0].quantity
+                : 0,
+            // Or get all stock entries if needed
+            stockEntries: item.stockEntries || []
         }));
 
         // Get current fiscal year
@@ -707,7 +699,7 @@ router.post('/items/create', ensureAuthenticated, ensureCompanySelected, ensureT
                 quantity: openingStock,
                 price,
                 puPrice,
-                netPuPrice:puPrice,
+                netPuPrice: puPrice,
                 date: new Date(),
                 uniqueUuId: uuidv4(),
                 fiscalYear
@@ -1035,6 +1027,7 @@ router.get('/products', ensureAuthenticated, ensureCompanySelected, ensureTradeT
                 .populate('unit')
                 .populate('mainUnit')
                 .populate('stockEntries')
+                .populate('composition', 'name uniqueNumber')
                 .lean();
 
             // Transform the data for better frontend consumption

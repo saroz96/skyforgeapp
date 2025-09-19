@@ -486,13 +486,28 @@ router.post('/daily-profit/sales-analysis', isLoggedIn, ensureAuthenticated, ens
             endDate
         });
 
+        // // Calculate summary statistics
+        // const summary = {
+        //     totalGrossSales: dailyProfit.reduce((sum, day) => sum + (day.grossSales || 0), 0),
+        //     totalSalesReturns: dailyProfit.reduce((sum, day) => sum + (day.returns || 0), 0),
+        //     totalNetSales: dailyProfit.reduce((sum, day) => sum + (day.netSales || 0), 0),
+        //     totalGrossPurchases: dailyProfit.reduce((sum, day) => sum + (day.grossPurchases || 0), 0),
+        //     totalPurchaseReturns: dailyProfit.reduce((sum, day) => sum + (day.costReturns || 0), 0),
+        //     totalNetPurchases: dailyProfit.reduce((sum, day) => sum + (day.netPurchases || 0), 0),
+        //     daysWithProfit: dailyProfit.filter(day => day.netProfit > 0).length,
+        //     daysWithLoss: dailyProfit.filter(day => day.netProfit < 0).length
+        // };
+
+        // summary.totalGrossProfit = summary.totalNetSales - summary.totalNetPurchases;
+        // summary.totalNetProfit = summary.totalNetSales - dailyProfit.reduce((sum, day) => sum + (day.netCost || 0), 0);
+
         // Calculate summary statistics
         const summary = {
             totalGrossSales: dailyProfit.reduce((sum, day) => sum + (day.grossSales || 0), 0),
             totalSalesReturns: dailyProfit.reduce((sum, day) => sum + (day.returns || 0), 0),
             totalNetSales: dailyProfit.reduce((sum, day) => sum + (day.netSales || 0), 0),
             totalGrossPurchases: dailyProfit.reduce((sum, day) => sum + (day.grossPurchases || 0), 0),
-            totalPurchaseReturns: dailyProfit.reduce((sum, day) => sum + (day.costReturns || 0), 0),
+            totalPurchaseReturns: dailyProfit.reduce((sum, day) => sum + (day.purchaseReturns || 0), 0), // Add this line
             totalNetPurchases: dailyProfit.reduce((sum, day) => sum + (day.netPurchases || 0), 0),
             daysWithProfit: dailyProfit.filter(day => day.netProfit > 0).length,
             daysWithLoss: dailyProfit.filter(day => day.netProfit < 0).length
@@ -823,7 +838,8 @@ async function getItemCosts(companyId, fiscalYearId, startDate, endDate) {
     return salesWithCost;
 }
 
-// Modified calculateDailyProfit function to use the correct CP percentage calculation
+
+// Modified calculateDailyProfit function to include purchaseReturns field
 async function calculateDailyProfit({ companyId, fiscalYearId, startDate, endDate }) {
     // Convert IDs to ObjectId
     const companyObjId = new ObjectId(companyId);
@@ -921,7 +937,7 @@ async function calculateDailyProfit({ companyId, fiscalYearId, startDate, endDat
             returnCount: 0,
             purchaseCount: 0,
             grossPurchases: 0,
-            purchaseReturns: 0,
+            purchaseReturns: 0, // Initialize purchaseReturns to 0
             netPurchases: 0,
             grossProfit: day.totalSales - day.totalCost,
             // Calculate CP percentage (Profit/Cost * 100) - same as invoice-wise
@@ -971,7 +987,7 @@ async function calculateDailyProfit({ companyId, fiscalYearId, startDate, endDat
                 returnCount: day.returnCount,
                 purchaseCount: 0,
                 grossPurchases: 0,
-                purchaseReturns: 0,
+                purchaseReturns: 0, // Initialize purchaseReturns to 0
                 netPurchases: 0,
                 grossProfit: -Math.abs(day.totalSales - day.totalCost),
                 // Calculate CP percentage for returns - same logic as invoice-wise
@@ -986,11 +1002,11 @@ async function calculateDailyProfit({ companyId, fiscalYearId, startDate, endDat
         }
     });
 
-    // Add purchase data to the results
+    // Add purchase data to the results - FIXED: Include purchaseReturns field
     netPurchases.forEach(purchase => {
         if (profitByDate[purchase.date]) {
             profitByDate[purchase.date].grossPurchases = purchase.grossPurchases;
-            profitByDate[purchase.date].purchaseReturns = purchase.purchaseReturns;
+            profitByDate[purchase.date].purchaseReturns = purchase.purchaseReturns; // This line was missing
             profitByDate[purchase.date].netPurchases = purchase.netPurchases;
             profitByDate[purchase.date].purchaseCount = purchase.purchaseCount;
 
@@ -1006,7 +1022,7 @@ async function calculateDailyProfit({ companyId, fiscalYearId, startDate, endDat
                 returns: 0,
                 netSales: 0,
                 grossPurchases: purchase.grossPurchases,
-                purchaseReturns: purchase.purchaseReturns,
+                purchaseReturns: purchase.purchaseReturns, // This line was missing
                 netPurchases: purchase.netPurchases,
                 netCost: 0,
                 netProfit: 0,
@@ -1021,10 +1037,15 @@ async function calculateDailyProfit({ companyId, fiscalYearId, startDate, endDat
         }
     });
 
-    // Ensure all days have totalTransactions field
+    // Ensure all days have totalTransactions field and purchaseReturns field
     Object.values(profitByDate).forEach(day => {
         if (!day.totalTransactions) {
             day.totalTransactions = (day.salesCount || 0) + (day.returnCount || 0) + (day.purchaseCount || 0);
+        }
+
+        // Ensure purchaseReturns field exists
+        if (day.purchaseReturns === undefined) {
+            day.purchaseReturns = 0;
         }
 
         // Final validation for CP percentage to match invoice-wise logic

@@ -11,6 +11,7 @@ import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 
 const AddSales = () => {
@@ -298,167 +299,6 @@ const AddSales = () => {
         setFilteredItems(filtered);
     };
 
-    // const addItemToBill = async (item) => {
-    //     const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
-
-    //     if (totalStock === 0) {
-    //         setNotification({
-    //             show: true,
-    //             message: `Item "${item.name}" has zero stock and cannot be added to the bill.`,
-    //             type: 'error'
-    //         });
-    //         itemSearchRef.current.value = '';
-    //         itemSearchRef.current.focus();
-    //         return;
-    //     }
-
-    //     const sortedStockEntries = item.stockEntries.sort((a, b) => new Date(a.date) - new Date(b.date));
-    //     const firstStockEntry = sortedStockEntries[0] || {};
-
-    //     const newItem = {
-    //         item: item._id,
-    //         uniqueNumber: item.uniqueNumber || 'N/A',
-    //         hscode: item.hscode,
-    //         name: item.name,
-    //         category: item.category?.name || 'No Category',
-    //         batchNumber: firstStockEntry.batchNumber || '',
-    //         expiryDate: firstStockEntry.expiryDate ? new Date(firstStockEntry.expiryDate).toISOString().split('T')[0] : '',
-    //         quantity: 0,
-    //         unit: item.unit,
-    //         price: firstStockEntry.price || 0,
-    //         puPrice: firstStockEntry.puPrice || 0,
-    //         netPuPrice: firstStockEntry.netPuPrice || 0,
-    //         amount: 0,
-    //         vatStatus: item.vatStatus,
-    //         uniqueUuId: firstStockEntry.uniqueUuId
-    //     };
-
-    //     setItems([...items, newItem]);
-    //     setShowItemDropdown(false);
-    //     itemSearchRef.current.value = '';
-
-    //     // Check if transaction display is enabled for sales
-    //     if (transactionSettings.displayTransactions && formData.accountId) {
-    //         try {
-    //             setIsLoadingTransactions(true);
-    //             const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`);
-
-    //             if (response.data.success && response.data.data.transactions.length > 0) {
-    //                 setTransactions(response.data.data.transactions);
-    //                 setShowTransactionModal(true);
-
-    //                 // Don't auto-focus quantity if showing transactions
-    //                 return;
-    //             }
-    //         } catch (error) {
-    //             console.error('Error fetching transactions:', error);
-    //         } finally {
-    //             setIsLoadingTransactions(false);
-    //         }
-    //     }
-
-    //     setTimeout(() => {
-    //         const quantityInput = document.getElementById(`quantity-${items.length}`);
-    //         if (quantityInput) {
-    //             quantityInput.focus();
-    //             quantityInput.select();
-    //         }
-    //     }, 100);
-    // };
-
-    // const addItemToBill = async (item) => {
-    //     const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
-
-    //     if (totalStock === 0) {
-    //         setNotification({
-    //             show: true,
-    //             message: `Item "${item.name}" has zero stock and cannot be added to the bill.`,
-    //             type: 'error'
-    //         });
-    //         itemSearchRef.current.value = '';
-    //         itemSearchRef.current.focus();
-    //         return;
-    //     }
-
-    //     const sortedStockEntries = item.stockEntries.sort((a, b) => new Date(a.date) - new Date(b.date));
-    //     const firstStockEntry = sortedStockEntries[0] || {};
-
-    //     const newItem = {
-    //         item: item._id,
-    //         uniqueNumber: item.uniqueNumber || 'N/A',
-    //         hscode: item.hscode,
-    //         name: item.name,
-    //         category: item.category?.name || 'No Category',
-    //         batchNumber: firstStockEntry.batchNumber || '',
-    //         expiryDate: firstStockEntry.expiryDate ? new Date(firstStockEntry.expiryDate).toISOString().split('T')[0] : '',
-    //         quantity: 0,
-    //         unit: item.unit,
-    //         price: firstStockEntry.price || 0,
-    //         puPrice: firstStockEntry.puPrice || 0,
-    //         netPuPrice: firstStockEntry.netPuPrice || 0,
-    //         amount: 0,
-    //         vatStatus: item.vatStatus,
-    //         uniqueUuId: firstStockEntry.uniqueUuId
-    //     };
-
-    //     setItems([...items, newItem]);
-    //     setShowItemDropdown(false);
-    //     itemSearchRef.current.value = '';
-
-    //     // Update the transaction fetching part
-    //     if (transactionSettings.displayTransactions && formData.accountId) {
-    //         const cacheKey = `${item._id}-${formData.accountId}`;
-
-    //         // Check cache first
-    //         if (transactionCache.has(cacheKey)) {
-    //             const cachedTransactions = transactionCache.get(cacheKey);
-    //             if (cachedTransactions.length > 0) {
-    //                 setTransactions(cachedTransactions);
-    //                 setShowTransactionModal(true);
-    //                 return;
-    //             }
-    //         }
-
-    //         try {
-    //             setIsLoadingTransactions(true);
-
-    //             const controller = new AbortController();
-    //             const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 second timeout
-
-    //             const response = await api.get(`/api/retailer/transactions/${item._id}/${formData.accountId}/Sales`, {
-    //                 signal: controller.signal
-    //             });
-
-    //             clearTimeout(timeoutId);
-
-    //             if (response.data.success) {
-    //                 // Cache the results
-    //                 setTransactionCache(prev => new Map(prev.set(cacheKey, response.data.data.transactions)));
-
-    //                 if (response.data.data.transactions.length > 0) {
-    //                     setTransactions(response.data.data.transactions);
-    //                     setShowTransactionModal(true);
-    //                     return;
-    //                 }
-    //             }
-    //         } catch (error) {
-    //             if (error.name !== 'AbortError') {
-    //                 console.error('Error fetching transactions:', error);
-    //             }
-    //         } finally {
-    //             setIsLoadingTransactions(false);
-    //         }
-    //     }
-    //     // If transactions not enabled or no transactions found, focus on quantity
-    //     setTimeout(() => {
-    //         const quantityInput = document.getElementById(`quantity-${items.length}`);
-    //         if (quantityInput) {
-    //             quantityInput.focus();
-    //             quantityInput.select();
-    //         }
-    //     }, 100);
-    // };
-
     // Update the addItemToBill function
     const addItemToBill = async (item) => {
         const totalStock = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
@@ -597,90 +437,6 @@ const AddSales = () => {
         return availableStock - totalUsed;
     };
 
-
-    // const updateItemField = (index, field, value) => {
-    //     const updatedItems = [...items];
-    //     updatedItems[index][field] = value;
-
-    //     if (field === 'quantity' || field === 'price') {
-    //         updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].price).toFixed(2);
-    //     }
-
-    //     setItems(updatedItems);
-
-    //     if (formData.discountPercentage || formData.discountAmount) {
-    //         const subTotal = calculateTotal(updatedItems).subTotal;
-
-    //         if (formData.discountPercentage) {
-    //             const discountAmount = (subTotal * formData.discountPercentage) / 100;
-    //             setFormData(prev => ({
-    //                 ...prev,
-    //                 discountAmount: discountAmount.toFixed(2)
-    //             }));
-    //         } else if (formData.discountAmount) {
-    //             const discountPercentage = subTotal > 0 ? (formData.discountAmount / subTotal) * 100 : 0;
-    //             setFormData(prev => ({
-    //                 ...prev,
-    //                 discountPercentage: discountPercentage.toFixed(2)
-    //             }));
-    //         }
-    //     }
-    // };
-
-    // const updateItemField = (index, field, value) => {
-    //     const updatedItems = [...items];
-    //     updatedItems[index][field] = value;
-
-    //     if (field === 'quantity' || field === 'price') {
-    //         if (field === 'quantity') {
-    //             const item = updatedItems[index];
-    //             const batchKey = `${item.item}-${item.batchNumber}-${item.uniqueUuId}`;
-
-    //             // Only validate if stock data is available
-    //             if (stockValidation.batchStockMap.has(batchKey)) {
-    //                 const isValid = validateQuantity(index, value, updatedItems);
-    //                 const remainingStock = getRemainingStock(item, updatedItems);
-    //                 const availableStock = getAvailableStockForDisplay(item);
-
-    //                 if (!isValid) {
-    //                     setQuantityErrors(prev => ({
-    //                         ...prev,
-    //                         [index]: `Stock: ${availableStock} | Rem.: ${remainingStock}`
-    //                     }));
-    //                 } else {
-    //                     setQuantityErrors(prev => {
-    //                         const newErrors = { ...prev };
-    //                         delete newErrors[index];
-    //                         return newErrors;
-    //                     });
-    //                 }
-    //             }
-    //         }
-
-    //         updatedItems[index].amount = (updatedItems[index].quantity * updatedItems[index].price).toFixed(2);
-    //     }
-
-    //     setItems(updatedItems);
-
-    //     if (formData.discountPercentage || formData.discountAmount) {
-    //         const subTotal = calculateTotal(updatedItems).subTotal;
-
-    //         if (formData.discountPercentage) {
-    //             const discountAmount = (subTotal * formData.discountPercentage) / 100;
-    //             setFormData(prev => ({
-    //                 ...prev,
-    //                 discountAmount: discountAmount.toFixed(2)
-    //             }));
-    //         } else if (formData.discountAmount) {
-    //             const discountPercentage = subTotal > 0 ? (formData.discountAmount / subTotal) * 100 : 0;
-    //             setFormData(prev => ({
-    //                 ...prev,
-    //                 discountPercentage: discountPercentage.toFixed(2)
-    //             }));
-    //         }
-    //     }
-    // };
-
     const updateItemField = (index, field, value) => {
         const updatedItems = [...items];
         updatedItems[index][field] = value;
@@ -735,12 +491,6 @@ const AddSales = () => {
         }
     };
 
-
-
-    // const removeItem = (index) => {
-    //     const updatedItems = items.filter((_, i) => i !== index);
-    //     setItems(updatedItems);
-    // };
     const removeItem = (index) => {
         const updatedItems = items.filter((_, i) => i !== index);
         setItems(updatedItems);
@@ -1061,11 +811,39 @@ const AddSales = () => {
             }
         } catch (error) {
             console.error('Error saving sales bill:', error);
-            setNotification({
-                show: true,
-                message: 'Failed to save sales bill. Please try again.',
-                type: 'error'
-            });
+
+            // Handle credit limit error specifically
+            if (error.response && error.response.data && error.response.data.error) {
+                const errorMsg = error.response.data.error;
+
+                if (errorMsg.includes('Credit limit exceeded')) {
+                    setNotification({
+                        show: true,
+                        message: errorMsg,
+                        type: 'error',
+                        duration: 10000 // Show for longer
+                    });
+
+                    // Optional: Display detailed credit information
+                    if (error.response.data.details) {
+                        const details = error.response.data.details;
+                        console.log('Credit limit details:', details);
+                        // You could display this in a more detailed error modal
+                    }
+                } else {
+                    setNotification({
+                        show: true,
+                        message: 'Failed to save sales bill. Please try again.',
+                        type: 'error'
+                    });
+                }
+            } else {
+                setNotification({
+                    show: true,
+                    message: 'Failed to save sales bill. Please try again.',
+                    type: 'error'
+                });
+            }
             setIsSaving(false);
         }
     };
@@ -1386,6 +1164,13 @@ const AddSales = () => {
                                         }
                                     }}
                                 />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    newTransactionAmount={parseFloat(totals.totalAmount) || 0}
+                                    compact={true}
+                                    dateFormat={company.dateFormat}
+                                />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>
 
@@ -1422,9 +1207,18 @@ const AddSales = () => {
                                 />
                             </div>
                         </div>
-
+                        {/* Add Account Balance Display here
+                        <div className="form-group row mb-3">
+                            <div className="col-12">
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    compact={true}
+                                    dateFormat={company.dateFormat}
+                                />
+                            </div>
+                        </div> */}
                         <hr style={{ border: "1px solid gray" }} />
-
                         <div id="bill-details-container" style={{ maxHeight: "400px", overflowY: "auto", border: "1px solid #ccc", padding: "10px" }}>
                             <table className="table table-bordered compact-table" id="itemsTable">
                                 <thead>
@@ -1991,6 +1785,7 @@ const AddSales = () => {
                                     id="searchAccount"
                                     className="form-control form-control-sm"
                                     placeholder="Search Account"
+                                    autoComplete='off'
                                     autoFocus
                                     onChange={handleAccountSearch}
                                     onKeyDown={(e) => {

@@ -448,7 +448,7 @@ const DailyProfitResult = () => {
                                             {formatCurrency(day.netSales)}
                                         </td>
                                         <td className="text-end text-success">{formatCurrency(day.grossPurchases)}</td>
-                                        <td className="text-end text-danger">{formatCurrency(day.costReturns)}</td>
+                                        <td className="text-end text-danger">{formatCurrency(day.purchaseReturns)}</td>
                                         <td className={`text-end ${day.netPurchases >= 0 ? 'text-success' : 'text-danger'}`}>
                                             {formatCurrency(day.netPurchases)}
                                         </td>

@@ -10,6 +10,7 @@ import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 
 const AddSalesOpen = () => {
@@ -974,11 +975,38 @@ const AddSalesOpen = () => {
             }
         } catch (error) {
             console.error('Error saving sales bill:', error);
-            setNotification({
-                show: true,
-                message: 'Failed to save sales bill. Please try again.',
-                type: 'error'
-            });
+            // Handle credit limit error specifically
+            if (error.response && error.response.data && error.response.data.error) {
+                const errorMsg = error.response.data.error;
+
+                if (errorMsg.includes('Credit limit exceeded')) {
+                    setNotification({
+                        show: true,
+                        message: errorMsg,
+                        type: 'error',
+                        duration: 10000 // Show for longer
+                    });
+
+                    // Optional: Display detailed credit information
+                    if (error.response.data.details) {
+                        const details = error.response.data.details;
+                        console.log('Credit limit details:', details);
+                        // You could display this in a more detailed error modal
+                    }
+                } else {
+                    setNotification({
+                        show: true,
+                        message: 'Failed to save sales bill. Please try again.',
+                        type: 'error'
+                    });
+                }
+            } else {
+                setNotification({
+                    show: true,
+                    message: 'Failed to save sales bill. Please try again.',
+                    type: 'error'
+                });
+            }
             setIsSaving(false);
         }
     };
@@ -1314,6 +1342,13 @@ const AddSalesOpen = () => {
                                         }
                                     }}
                                 />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    newTransactionAmount={parseFloat(totals.totalAmount) || 0}
+                                    compact={true}
+                                    dateFormat={company.dateFormat}
+                                />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>
 
@@ -1350,7 +1385,6 @@ const AddSalesOpen = () => {
                                 />
                             </div>
                         </div>
-
                         <hr style={{ border: "1px solid gray" }} />
 
                         <div id="bill-details-container" style={{ maxHeight: "400px", overflowY: "auto", border: "1px solid #ccc", padding: "10px" }}>
@@ -1919,6 +1953,7 @@ const AddSalesOpen = () => {
                                     className="form-control form-control-sm"
                                     placeholder="Search Account"
                                     autoFocus
+                                    autoComplete='off'
                                     onChange={handleAccountSearch}
                                     onKeyDown={(e) => {
                                         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

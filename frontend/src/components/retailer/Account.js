@@ -44,6 +44,7 @@ const Accounts = () => {
         ward: '',
         pan: '',
         email: '',
+        creditLimit: '',
         contactperson: '',
         companyGroups: '',
         openingBalance: {
@@ -108,6 +109,7 @@ const Accounts = () => {
             ward: '',
             pan: '',
             email: '',
+            creditLimit: '',
             contactperson: '',
             companyGroups: '',
             openingBalance: {
@@ -165,6 +167,7 @@ const Accounts = () => {
             ward: account.ward || '',
             pan: account.pan || '',
             email: account.email || '',
+            creditLimit: account.creditLimit || '',
             contactperson: account.contactperson || '',
             companyGroups: account.companyGroups?._id || '',
             openingBalance: {
@@ -215,7 +218,10 @@ const Accounts = () => {
     };
 
     const handleSubmit = async (e) => {
-        e.preventDefault();
+        if (e) {
+            e.preventDefault();
+        }
+
         setIsSaving(true);
 
         try {
@@ -391,9 +397,18 @@ const Accounts = () => {
                                         )}
                                     </div>
                                 </Form.Group>
-
                                 <Form.Group className="row mb-3">
-                                    <div className="col-md-4">
+                                    <div className="col">
+                                        <Form.Label>Credit Limit</Form.Label>
+                                        <Form.Control
+                                            type="number"
+                                            name="creditLimit"
+                                            value={formData.creditLimit}
+                                            onChange={handleFormChange}
+                                            step="any"
+                                        />
+                                    </div>
+                                    <div className="col">
                                         <Form.Label>Pan No.:</Form.Label>
                                         <Form.Control
                                             type="text"
@@ -406,7 +421,7 @@ const Accounts = () => {
                                             autoComplete="off"
                                         />
                                     </div>
-                                    <div className="col-md-4">
+                                    <div className="col">
                                         <Form.Label>Address</Form.Label>
                                         <Form.Control
                                             type="text"
@@ -417,7 +432,7 @@ const Accounts = () => {
                                             autoComplete="off"
                                         />
                                     </div>
-                                    <div className="col-md-4">
+                                    <div className="col">
                                         <Form.Label>Ward No.:</Form.Label>
                                         <Form.Control
                                             type="number"
@@ -628,7 +643,7 @@ const Accounts = () => {
                         Cancel
                     </Button>
                     <Button variant="primary" onClick={() => {
-                        document.getElementById('addAccountForm').dispatchEvent(new Event('submit'));
+                        handleSubmit(); // Call handleSubmit directly
                         setShowSaveConfirmModal(false);
                     }}>
                         Save

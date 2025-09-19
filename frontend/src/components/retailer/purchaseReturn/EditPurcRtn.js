@@ -9,6 +9,7 @@ import '../../../stylesheet/retailer/purchaseReturn/EditPurcRtn.css';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css';
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const EditPurcRtn = () => {
     const { id } = useParams();
@@ -305,7 +306,7 @@ const EditPurcRtn = () => {
             quantity: 0,
             unit: item.unit,
             price: Math.round(batchInfo.puPrice * 100) / 100 || 0,
-            puPrice: Math.round(batchInfo.puPrice*100)/100 || 0,
+            puPrice: Math.round(batchInfo.puPrice * 100) / 100 || 0,
             netPuPrice: batchInfo.netPuPrice || 0,
             amount: 0,
             vatStatus: item.vatStatus,
@@ -619,11 +620,11 @@ const EditPurcRtn = () => {
             console.error('Error updating purchase return:', error);
 
             if (error.response) {
-            console.error('Response data:', error.response.data);
-            console.error('Response status:', error.response.status);
-            console.error('Response headers:', error.response.headers);
-        }
-        
+                console.error('Response data:', error.response.data);
+                console.error('Response status:', error.response.status);
+                console.error('Response headers:', error.response.headers);
+            }
+
             setNotification({
                 show: true,
                 message: 'Failed to update purchase return. Please try again.',
@@ -993,6 +994,12 @@ const EditPurcRtn = () => {
                                             handleKeyDown(e, 'account');
                                         }
                                     }}
+                                />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    compact={true}
+                                    dateFormat={company.dateFormat}
                                 />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>

@@ -49,6 +49,18 @@ const ProductDetailsModal = ({ product, onClose, onBatchUpdate }) => {
                 overflowY: 'auto',
                 padding: '15px'
             }}>
+                {product.composition.length > 0 && (
+                    <div className="mt-3">
+                        <h6 className="mb-2"><strong>Composition:</strong></h6>
+                        <div className="d-flex flex-wrap gap-2">
+                            {product.composition.map((comp, idx) => (
+                                <span key={idx} className="badge bg-light text-dark border">
+                                    {comp.uniqueNumber ? `${comp.uniqueNumber} - ` : ''}{comp.name}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 <div className="table-responsive">
                     <table className="table table-hover align-middle">
                         <thead className="table-light sticky-top">
@@ -98,19 +110,6 @@ const ProductDetailsModal = ({ product, onClose, onBatchUpdate }) => {
                         </tbody>
                     </table>
                 </div>
-
-                {product.composition.length > 0 && (
-                    <div className="mt-3">
-                        <h6 className="mb-2"><strong>Composition:</strong></h6>
-                        <div className="d-flex flex-wrap gap-2">
-                            {product.composition.map((comp, idx) => (
-                                <span key={idx} className="badge bg-light text-dark border">
-                                    {comp.uniqueNumber ? `${comp.uniqueNumber} - ` : ''}{comp.name}
-                                </span>
-                            ))}
-                        </div>
-                    </div>
-                )}
 
                 <div className="expiry-legend mt-3">
                     <small className="text-muted">

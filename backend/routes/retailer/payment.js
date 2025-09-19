@@ -116,7 +116,7 @@ router.get('/payments/register', isLoggedIn, ensureAuthenticated, ensureCompanyS
                     isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
                 },
                 meta: {
-                    title: 'Purchase VAT Report',
+                    title: '',
                     theme: req.user.preferences?.theme || 'light'
                 }
             });
@@ -136,64 +136,6 @@ router.get('/payments/register', isLoggedIn, ensureAuthenticated, ensureCompanyS
     }
 });
 
-// // Add this route to your backend (e.g., in your payments route file)
-// router.get('/accounts/:accountId/balance', isLoggedIn, ensureAuthenticated, async (req, res) => {
-//     try {
-//         const { accountId } = req.params;
-//         const companyId = req.session.currentCompany;
-//         const fiscalYear = req.session.currentFiscalYear?.id;
-
-//         if (!fiscalYear) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No fiscal year selected'
-//             });
-//         }
-
-//         // Calculate debit and credit totals for the account
-//         const transactions = await Transaction.aggregate([
-//             {
-//                 $match: {
-//                     company: new mongoose.Types.ObjectId(companyId),
-//                     // fiscalYear: new mongoose.Types.ObjectId(fiscalYear),
-//                     account: new mongoose.Types.ObjectId(accountId),
-//                     status: 'active'
-//                 }
-//             },
-//             {
-//                 $group: {
-//                     _id: '$account',
-//                     totalDebit: { $sum: '$debit' },
-//                     totalCredit: { $sum: '$credit' }
-//                 }
-//             }
-//         ]);
-
-//         let balance = 0;
-//         let balanceType = '';
-
-//         if (transactions.length > 0) {
-//             const { totalDebit, totalCredit } = transactions[0];
-//             balance = Math.abs(totalDebit - totalCredit);
-//             balanceType = totalDebit > totalCredit ? 'Dr' : 'Cr';
-//         }
-
-//         res.json({
-//             success: true,
-//             data: {
-//                 balance,
-//                 balanceType
-//             }
-//         });
-//     } catch (error) {
-//         console.error('Error calculating account balance:', error);
-//         res.status(500).json({
-//             success: false,
-//             message: 'Internal server error',
-//             error: error.message
-//         });
-//     }
-// });
 
 // Add this route to your backend
 router.get('/accounts/:accountId/balance', isLoggedIn, ensureAuthenticated, async (req, res) => {
@@ -229,34 +171,12 @@ router.get('/accounts/:accountId/balance', isLoggedIn, ensureAuthenticated, asyn
                 error: 'Account not found for the current fiscal year'
             });
         }
-
-        // Define transaction-based groups
-        const transactionBasedGroups = [
-            'Sundry Debtors',
-            'Sundry Creditors',
-            'Cash in Hand',
-            'Bank Accounts',
-            'Bank O/D Account',
-            'Duties & Taxes'
-        ];
-
-        const isTransactionBased = account.companyGroups &&
-            transactionBasedGroups.includes(account.companyGroups.name);
-
         let openingBalance = 0;
 
         // Calculate opening balance using the same logic as your statement
-        if (isTransactionBased) {
-            // Start with the initial opening balance from the account
-            openingBalance = account.initialOpeningBalance && account.initialOpeningBalance.type === 'Dr'
-                ? account.initialOpeningBalance.amount
-                : (account.initialOpeningBalance ? -account.initialOpeningBalance.amount : 0);
-        } else {
-            // For non-transaction based accounts, use the stored opening balance
-            openingBalance = account.openingBalance && account.openingBalance.type === 'Dr'
-                ? account.openingBalance.amount
-                : (account.openingBalance ? -account.openingBalance.amount : 0);
-        }
+        openingBalance = account.initialOpeningBalance && account.initialOpeningBalance.type === 'Dr'
+            ? account.initialOpeningBalance.amount
+            : (account.initialOpeningBalance ? -account.initialOpeningBalance.amount : 0);
 
         // Query all transactions for this account
         const query = {
@@ -492,193 +412,8 @@ router.get('/payments', isLoggedIn, ensureAuthenticated, ensureCompanySelected, 
     }
 });
 
-// // Create a new payment
-// router.post('/payments', ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, async (req, res) => {
-//     if (req.tradeType !== 'retailer') {
-//         return res.status(403).json({
-//             success: false,
-//             message: 'Unauthorized trade type.'
-//         });
-//     }
-
-//     try {
-//         const { billDate, nepaliDate, paymentAccount, accountId, debit, InstType, InstNo, description } = req.body;
-//         const companyId = req.session.currentCompany;
-//         const currentFiscalYear = req.session.currentFiscalYear.id;
-//         const fiscalYearId = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-//         const userId = req.user._id;
-
-//         // Validation
-//         if (!accountId || !debit || !paymentAccount) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: 'All fields are required'
-//             });
-//         }
-
-//         if (!mongoose.Types.ObjectId.isValid(accountId) || !mongoose.Types.ObjectId.isValid(paymentAccount)) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: 'Invalid account ID.'
-//             });
-//         }
-
-//         if (isNaN(debit) || debit <= 0) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: 'Debit amount must be a positive number.'
-//             });
-//         }
-
-//         // Get bill number
-//         const billNumber = await getNextBillNumber(companyId, fiscalYearId, 'payment');
-
-//         // Verify accounts exist
-//         const debitedAccount = await Account.findById(accountId);
-//         if (!debitedAccount) {
-//             return res.status(404).json({
-//                 success: false,
-//                 message: 'Debited account not found.'
-//             });
-//         }
-
-//         const creditAccount = await Account.findById(paymentAccount);
-//         if (!creditAccount) {
-//             return res.status(404).json({
-//                 success: false,
-//                 message: 'Payment account not found.'
-//             });
-//         }
-
-//         // Get previous balances
-//         let previousDebitBalance = 0;
-//         const lastDebitTransaction = await Transaction.findOne({ accountId }).sort({ transactionDate: -1 });
-//         if (lastDebitTransaction) {
-//             previousDebitBalance = lastDebitTransaction.balance;
-//         }
-
-//         // Create payment record
-//         const payment = new Payment({
-//             billNumber: billNumber,
-//             date: nepaliDate ? nepaliDate : new Date(billDate),
-//             account: accountId,
-//             InstType,
-//             InstNo,
-//             debit,
-//             credit: 0,
-//             paymentAccount,
-//             description,
-//             isActive: true,
-//             user: userId,
-//             companyGroups: companyId,
-//             fiscalYear: currentFiscalYear,
-//             company: companyId
-//         });
-
-//         // Create debit transaction
-//         const debitTransaction = new Transaction({
-//             account: accountId,
-//             type: 'Pymt',
-//             paymentAccountId: payment._id,
-//             drCrNoteAccountTypes: 'Debit',
-//             billNumber: billNumber,
-//             accountType: paymentAccount,
-//             debit,
-//             credit: 0,
-//             paymentMode: 'Payment',
-//             paymentReceiptType: 'Payment',
-//             balance: previousDebitBalance + debit,
-//             date: nepaliDate ? nepaliDate : new Date(billDate),
-//             isActive: true,
-//             company: companyId,
-//             user: userId,
-//             fiscalYear: currentFiscalYear,
-//         });
-
-//         await debitTransaction.save();
-//         await Account.findByIdAndUpdate(accountId, { $push: { transactions: debitTransaction._id } });
-
-//         // Create credit transaction
-//         let previousCreditBalance = 0;
-//         const lastCreditTransaction = await Transaction.findOne({ account: creditAccount._id }).sort({ transactionDate: -1 });
-//         if (lastCreditTransaction) {
-//             previousCreditBalance = lastCreditTransaction.balance;
-//         }
-
-//         const creditTransaction = new Transaction({
-//             receiptAccount: paymentAccount,
-//             account: paymentAccount,
-//             type: 'Pymt',
-//             paymentAccountId: payment._id,
-//             drCrNoteAccountTypes: 'Credit',
-//             billNumber: billNumber,
-//             accountType: accountId,
-//             debit: 0,
-//             credit: debit,
-//             paymentMode: 'Payment',
-//             paymentReceiptType: 'Receipt',
-//             balance: previousCreditBalance - debit,
-//             date: nepaliDate ? nepaliDate : new Date(billDate),
-//             isActive: true,
-//             company: companyId,
-//             user: userId,
-//             fiscalYear: currentFiscalYear,
-//         });
-
-//         await creditTransaction.save();
-//         await Account.findByIdAndUpdate(paymentAccount, { $push: { transactions: creditTransaction._id } });
-//         await payment.save();
-
-//         // Prepare response data
-//         const responseData = {
-//             success: true,
-//             message: 'Payment saved successfully!',
-//             data: {
-//                 payment: {
-//                     _id: payment._id,
-//                     billNumber: payment.billNumber,
-//                     date: payment.date,
-//                     account: payment.account,
-//                     debit: payment.debit,
-//                     paymentAccount: payment.paymentAccount,
-//                     description: payment.description
-//                 },
-//                 transactions: {
-//                     debit: {
-//                         _id: debitTransaction._id,
-//                         account: debitTransaction.account,
-//                         amount: debitTransaction.debit,
-//                         balance: debitTransaction.balance
-//                     },
-//                     credit: {
-//                         _id: creditTransaction._id,
-//                         account: creditTransaction.account,
-//                         amount: creditTransaction.credit,
-//                         balance: creditTransaction.balance
-//                     }
-//                 },
-//                 printUrl: `/api/retailer/payments/${payment._id}/direct-print`
-//             }
-//         };
-
-//         if (req.query.print === 'true') {
-//             responseData.redirectUrl = `/api/retailer/payments/${payment._id}/direct-print`;
-//             return res.json(responseData);
-//         }
-//         res.json(responseData);
-
-//     } catch (error) {
-//         console.error('Error creating payment:', error);
-//         res.status(500).json({
-//             success: false,
-//             message: 'Internal server error',
-//             error: error.message
-//         });
-//     }
-// });
-
 // Create a new payment
-router.post('/payments', ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, async (req, res) => {
+router.post('/payments', ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkDemoPeriod, checkFiscalYearDateRange, async (req, res) => {
     if (req.tradeType !== 'retailer') {
         return res.status(403).json({
             success: false,

@@ -176,10 +176,6 @@ const ViewAdmin = () => {
                   </div>
 
                   <div className="mb-4">
-                    <h5><FaInfoCircle className="me-2" /> Additional Info</h5>
-                    <p className="text-muted">
-                      <small>Last Login: {user.lastLogin ? new Date(user.lastLogin).toLocaleString() : 'Never'}</small>
-                    </p>
                     <p className="text-muted">
                       <small>Created At: {new Date(user.createdAt).toLocaleString()}</small>
                     </p>

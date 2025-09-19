@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import '../../../stylesheet/retailer/purchase/List.css';
 import Header from '../Header';
-// import NepaliDate from 'nepali-date';
 import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/noDateIcon.css'
@@ -36,6 +35,26 @@ const PurchaseReturnList = () => {
         };
     });
 
+    const [searchQuery, setSearchQuery] = useState(() => {
+        if (draftSave && draftSave.purchaseReturnSearch) {
+            return draftSave.purchaseReturnSearch.searchQuery || '';
+        }
+        return '';
+    });
+
+    const [paymentModeFilter, setPaymentModeFilter] = useState(() => {
+        if (draftSave && draftSave.purchaseReturnSearch) {
+            return draftSave.purchaseReturnSearch.paymentModeFilter || '';
+        }
+        return '';
+    });
+
+    const [selectedRowIndex, setSelectedRowIndex] = useState(() => {
+        if (draftSave && draftSave.purchaseReturnSearch) {
+            return draftSave.purchaseReturnSearch.selectedRowIndex || 0;
+        }
+        return 0;
+    });
 
     // Fetch company and fiscal year info when component mounts
     useEffect(() => {
@@ -49,7 +68,7 @@ const PurchaseReturnList = () => {
                     const dateFormat = companyData.dateFormat || 'english';
                     setCompany({
                         dateFormat,
-                        isVatExempt: companyData.isVatExempt || false,
+        isVatExempt: companyData.isVatExempt || false,
                         vatEnabled: companyData.vatEnabled !== false, // default true
                         fiscalYear: currentFiscalYear || {}
                     });
@@ -75,11 +94,8 @@ const PurchaseReturnList = () => {
         fetchInitialData();
     }, []);
 
-
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [paymentModeFilter, setPaymentModeFilter] = useState('');
     const [totals, setTotals] = useState({
         subTotal: 0,
         discount: 0,
@@ -88,7 +104,6 @@ const PurchaseReturnList = () => {
         roundOff: 0,
         amount: 0
     });
-    const [selectedRowIndex, setSelectedRowIndex] = useState(0);
     const [filteredBills, setFilteredBills] = useState([]);
 
     const fromDateRef = useRef(null);
@@ -105,14 +120,18 @@ const PurchaseReturnList = () => {
         withCredentials: true,
     });
 
+    // Save data and search state to draft context
     useEffect(() => {
-        if (data.bills.length > 0 || data.fromDate || data.toDate) {
-            setDraftSave({
-                ...draftSave,
-                purchaseReturnData: data
-            });
-        }
-    }, [data]);
+        setDraftSave({
+            ...draftSave,
+            purchaseReturnData: data,
+            purchaseReturnSearch: {
+                searchQuery,
+                paymentModeFilter,
+                selectedRowIndex
+            }
+        });
+    }, [data, searchQuery, paymentModeFilter, selectedRowIndex]);
 
     // Fetch data when generate report is clicked
     useEffect(() => {
@@ -128,7 +147,10 @@ const PurchaseReturnList = () => {
                 const response = await api.get(`/api/retailer/purchase-return/register?${params.toString()}`);
                 setData(response.data.data);
                 setError(null);
-                setSelectedRowIndex(0); // Reset selection when new data loads
+                // Don't reset selection when new data loads if we have a saved position
+                if (!draftSave?.purchaseReturnSearch?.selectedRowIndex) {
+                    setSelectedRowIndex(0);
+                }
             } catch (err) {
                 setError(err.response?.data?.error || 'Failed to fetch purchase returns');
             } finally {
@@ -157,8 +179,10 @@ const PurchaseReturnList = () => {
 
         setFilteredBills(filtered);
 
-        // Reset selected row when filters change
-        setSelectedRowIndex(0);
+        // Reset selected row when filters change, but only if we don't have a saved position
+        if (!draftSave?.purchaseReturnSearch?.selectedRowIndex) {
+            setSelectedRowIndex(0);
+        }
     }, [data.bills, searchQuery, paymentModeFilter]);
 
     useEffect(() => {
@@ -260,6 +284,14 @@ const PurchaseReturnList = () => {
     const handleDateChange = (e) => {
         const { name, value } = e.target;
         setData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSearchChange = (e) => {
+        setSearchQuery(e.target.value);
+    };
+
+    const handlePaymentModeFilterChange = (e) => {
+        setPaymentModeFilter(e.target.value);
     };
 
     const handleGenerateReport = () => {
@@ -431,16 +463,6 @@ const PurchaseReturnList = () => {
         printWindow.document.close();
     };
 
-    // const formatCurrency = (amount) => {
-    //     return parseFloat(amount || 0).toFixed(2);
-    // };
-    // const formatCurrency = (num) => {
-    //     return (num || 0).toLocaleString('en-US', {
-    //         minimumFractionDigits: 2,
-    //         maximumFractionDigits: 2
-    //     });
-    // };
-
     const formatCurrency = (num) => {
         const number = typeof num === 'string' ? parseFloat(num.replace(/,/g, '')) : Number(num) || 0;
         if (company.dateFormat === 'nepali') {
@@ -561,7 +583,7 @@ const PurchaseReturnList = () => {
                                             ref={searchInputRef}
                                             placeholder="Search bills..."
                                             value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            onChange={handleSearchChange}
                                             disabled={data.bills.length === 0}
                                             autoComplete='off'
                                         />
@@ -584,7 +606,7 @@ const PurchaseReturnList = () => {
                                         id="paymentModeFilter"
                                         ref={paymentModeFilterRef}
                                         value={paymentModeFilter}
-                                        onChange={(e) => setPaymentModeFilter(e.target.value)}
+                                        onChange={handlePaymentModeFilterChange}
                                         disabled={data.bills.length === 0}
                                     >
                                         <option value="">All</option>
@@ -659,7 +681,7 @@ const PurchaseReturnList = () => {
                                                 onDoubleClick={() => handleRowDoubleClick(bill._id)}
                                                 style={{ cursor: 'pointer' }}
                                             >
-                                                <td className="compact-cell">{new Date(bill.date).toLocaleDateString()}</td>
+                                                <td className="compact-cell">{new NepaliDate(bill.date).format('YYYY-MM-DD')}</td>
                                                 <td className="compact-cell">{bill.billNumber}</td>
                                                 <td className="compact-cell">{bill.account?.name || 'N/A'}</td>
                                                 <td className="compact-cell">{bill.paymentMode}</td>

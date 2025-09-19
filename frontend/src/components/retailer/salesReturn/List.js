@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import '../../../stylesheet/retailer/salesReturn/List.css';
 import Header from '../Header';
-// import NepaliDate from 'nepali-date';
 import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/noDateIcon.css'
@@ -37,6 +36,27 @@ const SalesReturnList = () => {
             toDate: company.dateFormat === 'nepali' ? currentNepaliDate : currentEnglishDate,
             isAdminOrSupervisor: false
         };
+    });
+
+    const [searchQuery, setSearchQuery] = useState(() => {
+        if (draftSave && draftSave.salesReturnSearch) {
+            return draftSave.salesReturnSearch.searchQuery || '';
+        }
+        return '';
+    });
+
+    const [paymentModeFilter, setPaymentModeFilter] = useState(() => {
+        if (draftSave && draftSave.salesReturnSearch) {
+            return draftSave.salesReturnSearch.paymentModeFilter || '';
+        }
+        return '';
+    });
+
+    const [selectedRowIndex, setSelectedRowIndex] = useState(() => {
+        if (draftSave && draftSave.salesReturnSearch) {
+            return draftSave.salesReturnSearch.selectedRowIndex || 0;
+        }
+        return 0;
     });
 
     useEffect(() => {
@@ -91,11 +111,8 @@ const SalesReturnList = () => {
         fetchInitialData();
     }, []);
 
-
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [paymentModeFilter, setPaymentModeFilter] = useState('');
     const [totals, setTotals] = useState({
         subTotal: 0,
         discount: 0,
@@ -104,7 +121,6 @@ const SalesReturnList = () => {
         roundOff: 0,
         amount: 0
     });
-    const [selectedRowIndex, setSelectedRowIndex] = useState(0);
     const [filteredBills, setFilteredBills] = useState([]);
 
     const fromDateRef = useRef(null);
@@ -121,14 +137,18 @@ const SalesReturnList = () => {
         withCredentials: true,
     });
 
+    // Save data and search state to draft context
     useEffect(() => {
-        if (data.bills.length > 0 || data.fromDate || data.toDate) {
-            setDraftSave({
-                ...draftSave,
-                salesReturnData: data
-            });
-        }
-    }, [data]);
+        setDraftSave({
+            ...draftSave,
+            salesReturnData: data,
+            salesReturnSearch: {
+                searchQuery,
+                paymentModeFilter,
+                selectedRowIndex
+            }
+        });
+    }, [data, searchQuery, paymentModeFilter, selectedRowIndex]);
 
     // Fetch data when generate report is clicked
     useEffect(() => {
@@ -147,7 +167,10 @@ const SalesReturnList = () => {
                     isAdminOrSupervisor: response.data.data.isAdminOrSupervisor
                 });
                 setError(null);
-                setSelectedRowIndex(0); // Reset selection when new data loads
+                // Don't reset selection when new data loads if we have a saved position
+                if (!draftSave?.salesReturnSearch?.selectedRowIndex) {
+                    setSelectedRowIndex(0);
+                }
             } catch (err) {
                 setError(err.response?.data?.error || 'Failed to fetch sales return bills');
             } finally {
@@ -175,8 +198,10 @@ const SalesReturnList = () => {
         });
 
         setFilteredBills(filtered);
-        // Reset selected row when filters change
-        setSelectedRowIndex(0);
+        // Reset selected row when filters change, but only if we don't have a saved position
+        if (!draftSave?.salesReturnSearch?.selectedRowIndex) {
+            setSelectedRowIndex(0);
+        }
     }, [data.bills, searchQuery, paymentModeFilter]);
 
     // Calculate totals when filtered bills change
@@ -264,6 +289,14 @@ const SalesReturnList = () => {
     const handleDateChange = (e) => {
         const { name, value } = e.target;
         setData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSearchChange = (e) => {
+        setSearchQuery(e.target.value);
+    };
+
+    const handlePaymentModeFilterChange = (e) => {
+        setPaymentModeFilter(e.target.value);
     };
 
     const handleGenerateReport = () => {
@@ -553,7 +586,7 @@ const SalesReturnList = () => {
                                             ref={searchInputRef}
                                             placeholder="Search by voucher number, party name or user..."
                                             value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            onChange={handleSearchChange}
                                             disabled={data.bills.length === 0}
                                             autoComplete='off'
                                         />
@@ -576,7 +609,7 @@ const SalesReturnList = () => {
                                         id="paymentModeFilter"
                                         ref={paymentModeFilterRef}
                                         value={paymentModeFilter}
-                                        onChange={(e) => setPaymentModeFilter(e.target.value)}
+                                        onChange={handlePaymentModeFilterChange}
                                         disabled={data.bills.length === 0}
                                     >
                                         <option value="">All</option>

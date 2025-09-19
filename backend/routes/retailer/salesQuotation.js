@@ -248,7 +248,7 @@ router.get('/sales-quotation', isLoggedIn, ensureAuthenticated, ensureCompanySel
 
         // Fetch only the required company groups: Sundry Debtors
         const relevantGroups = await CompanyGroup.find({
-            name: { $in: ['Sundry Debtors', 'Sundry Creditors'] }
+            name: { $in: ['Sundry Debtors', 'Sundry Creditors', 'Cash in Hand'] }
         }).exec();
 
         // Convert relevant group IDs to an array of ObjectIds
@@ -984,7 +984,7 @@ router.get('/sales-quotation/edit/:id', isLoggedIn, ensureAuthenticated, ensureC
 
             // Fetch only the required company groups: Sundry Debtors
             const relevantGroups = await CompanyGroup.find({
-                name: { $in: ['Sundry Debtors'] }
+                name: { $in: ['Sundry Debtors', 'Sundry Creditors', 'Cash in Hand'] }
             }).exec();
 
             // Convert relevant group IDs to an array of ObjectIds

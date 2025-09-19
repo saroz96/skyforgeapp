@@ -42,6 +42,7 @@ const settingsRoutes = require('./routes/retailer/settings');
 const transactionRoutes = require('./routes/retailer/transaction');
 const networkStatusRoutes = require('./routes/networkStatus');
 const invoiceWiseProfitLossRoutes = require('./routes/retailer/profitAnalysis');
+const debitNoteRoutes = require('./routes/retailer/debitNote');
 
 // Initialize Passport
 initializePassport(passport);
@@ -145,7 +146,7 @@ app.use('/api/retailer', journalVoucherRoutes)
 app.use('/api/retailer', settingsRoutes)
 app.use('/api/retailer', transactionRoutes)
 app.use('/api/retailer', invoiceWiseProfitLossRoutes)
-
+app.use('/api/retailer', debitNoteRoutes)
 
 
 // Only handle non-API routes with React

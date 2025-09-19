@@ -10,6 +10,7 @@ import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const AddSalesReturn = () => {
     // const { draftSave, setDraftSave, clearDraft } = usePageNotRefreshContext();
@@ -1011,6 +1012,14 @@ const AddSalesReturn = () => {
                                             handleKeyDown(e, 'fieldId');
                                         }
                                     }}
+                                />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    newTransactionAmount={parseFloat(totals.totalAmount) || 0}
+                                    compact={true}
+                                    transactionType="receipt" // Add this prop
+                                    dateFormat={company.dateFormat}
                                 />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>

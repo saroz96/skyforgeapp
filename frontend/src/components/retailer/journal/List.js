@@ -127,7 +127,7 @@ const JournalList = () => {
                     break;
                 case 'Enter':
                     if (selectedRowIndex >= 0 && selectedRowIndex < filteredVouchers.length) {
-                        navigate(`/journal/${filteredVouchers[selectedRowIndex]._id}/print`);
+                        navigate(`/retailer/journal/${filteredVouchers[selectedRowIndex]._id}/print`);
                     }
                     break;
                 default:

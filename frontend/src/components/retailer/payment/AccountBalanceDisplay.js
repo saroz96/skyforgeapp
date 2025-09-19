@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import '../../../stylesheet/retailer/AccountBalanceDisplay.css'
 
-const AccountBalanceDisplay = ({ accountId, api, newTransactionAmount = 0, compact = false, transactionType = 'payment', dateFormat = 'nepali' }) => {
+const AccountBalanceDisplay = ({ accountId, api, newTransactionAmount = 0, originalTransactionAmount = 0, compact = false, transactionType = 'payment', dateFormat = 'nepali', isEditMode = false  }) => {
     const [balance, setBalance] = useState(0);
     const [balanceType, setBalanceType] = useState('');
     const [rawBalance, setRawBalance] = useState(0);
@@ -81,11 +81,21 @@ const AccountBalanceDisplay = ({ accountId, api, newTransactionAmount = 0, compa
     const { projectedBalance, projectedBalanceType } = useMemo(() => {
         if (newTransactionAmount > 0 && rawBalance !== 0) {
             let newRawBalance;
-            
-            if (transactionType === 'payment') {
-                newRawBalance = rawBalance + newTransactionAmount;
+
+            if (isEditMode) {
+                // For edit mode: subtract original amount and add new amount
+                if (transactionType === 'payment') {
+                    newRawBalance = rawBalance - originalTransactionAmount + newTransactionAmount;
+                } else {
+                    newRawBalance = rawBalance + originalTransactionAmount - newTransactionAmount;
+                }
             } else {
-                newRawBalance = rawBalance - newTransactionAmount;
+                // For new mode: just add/subtract the new amount
+                if (transactionType === 'payment') {
+                    newRawBalance = rawBalance + newTransactionAmount;
+                } else {
+                    newRawBalance = rawBalance - newTransactionAmount;
+                }
             }
 
             return {
@@ -98,7 +108,8 @@ const AccountBalanceDisplay = ({ accountId, api, newTransactionAmount = 0, compa
                 projectedBalanceType: null
             };
         }
-    }, [newTransactionAmount, rawBalance, transactionType]);
+    }, [newTransactionAmount, originalTransactionAmount, rawBalance, transactionType, isEditMode]);
+
 
     // Show loading state when fetching new account data
     if (isLoading) {
@@ -106,7 +117,7 @@ const AccountBalanceDisplay = ({ accountId, api, newTransactionAmount = 0, compa
             <div className="account-balance-loading">
                 <div className="text-muted small">
                     <i className="fas fa-spinner fa-spin me-1"></i>
-                    Loading balance...
+                    Bal: ...
                 </div>
             </div>
         );
@@ -124,25 +135,13 @@ const AccountBalanceDisplay = ({ accountId, api, newTransactionAmount = 0, compa
         );
     }
 
-    // Show empty state when no account is selected
-    if (!accountId) {
-        return (
-            <div className="account-balance-empty">
-                <div className="text-muted small">
-                    <i className="fas fa-info-circle me-1"></i>
-                    Select an account to view balance
-                </div>
-            </div>
-        );
-    }
-
     // Show zero balance state when account has no balance
     if (balance === 0 && balanceType === '') {
         return (
             <div className="account-balance-zero">
                 <div className="text-muted small">
                     <i className="fas fa-info-circle me-1"></i>
-                    Balance: {formatCurrency(0)}
+                    Bal: {formatCurrency(0)}
                 </div>
             </div>
         );
@@ -171,7 +170,7 @@ const AccountBalanceDisplay = ({ accountId, api, newTransactionAmount = 0, compa
         <div className="account-balance-display">
             <div className="balance-header">
                 <small className="text-muted">Current Balance:</small>
-                <button 
+                <button
                     className="btn btn-sm btn-outline-secondary refresh-btn"
                     onClick={fetchAccountBalance}
                     title="Refresh balance"

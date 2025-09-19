@@ -8,6 +8,7 @@ import NotificationToast from '../../NotificationToast';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css';
 import ProductModal from '../dashboard/modals/ProductModal';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const EditCreditSales = () => {
     // const { id: billId } = useParams();
@@ -969,6 +970,12 @@ const EditCreditSales = () => {
                                             handleKeyDown(e, 'account');
                                         }
                                     }}
+                                />
+                                <AccountBalanceDisplay
+                                    accountId={formData.accountId}
+                                    api={api}
+                                    compact={true}
+                                    dateFormat={company.dateFormat}
                                 />
                                 <input type="hidden" id="accountId" name="accountId" value={formData.accountId} />
                             </div>

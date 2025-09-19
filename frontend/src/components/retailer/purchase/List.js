@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import '../../../stylesheet/retailer/purchase/List.css';
 import Header from '../Header';
-// import NepaliDate from 'nepali-date';
 import NepaliDate from 'nepali-date-converter';
 import { usePageNotRefreshContext } from '../PageNotRefreshContext';
 import '../../../stylesheet/noDateIcon.css'
@@ -34,6 +33,27 @@ const PurchaseBillsList = () => {
             fromDate: '',
             toDate: company.dateFormat === 'nepali' ? currentNepaliDate : currentEnglishDate
         };
+    });
+
+    const [searchQuery, setSearchQuery] = useState(() => {
+        if (draftSave && draftSave.purchaseBillsSearch) {
+            return draftSave.purchaseBillsSearch.searchQuery || '';
+        }
+        return '';
+    });
+
+    const [paymentModeFilter, setPaymentModeFilter] = useState(() => {
+        if (draftSave && draftSave.purchaseBillsSearch) {
+            return draftSave.purchaseBillsSearch.paymentModeFilter || '';
+        }
+        return '';
+    });
+
+    const [selectedRowIndex, setSelectedRowIndex] = useState(() => {
+        if (draftSave && draftSave.purchaseBillsSearch) {
+            return draftSave.purchaseBillsSearch.selectedRowIndex || 0;
+        }
+        return 0;
     });
 
     // Fetch company and fiscal year info when component mounts
@@ -74,11 +94,8 @@ const PurchaseBillsList = () => {
         fetchInitialData();
     }, []);
 
-
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [paymentModeFilter, setPaymentModeFilter] = useState('');
     const [totals, setTotals] = useState({
         subTotal: 0,
         discount: 0,
@@ -87,7 +104,6 @@ const PurchaseBillsList = () => {
         roundOff: 0,
         amount: 0
     });
-    const [selectedRowIndex, setSelectedRowIndex] = useState(0);
     const [filteredBills, setFilteredBills] = useState([]);
 
     const fromDateRef = useRef(null);
@@ -104,14 +120,18 @@ const PurchaseBillsList = () => {
         withCredentials: true,
     });
 
+    // Save data and search state to draft context
     useEffect(() => {
-        if (data.bills.length > 0 || data.fromDate || data.toDate) {
-            setDraftSave({
-                ...draftSave,
-                purchaseBillsData: data
-            });
-        }
-    }, [data]);
+        setDraftSave({
+            ...draftSave,
+            purchaseBillsData: data,
+            purchaseBillsSearch: {
+                searchQuery,
+                paymentModeFilter,
+                selectedRowIndex
+            }
+        });
+    }, [data, searchQuery, paymentModeFilter, selectedRowIndex]);
 
     // Fetch data when generate report is clicked
     useEffect(() => {
@@ -127,7 +147,10 @@ const PurchaseBillsList = () => {
                 const response = await api.get(`/api/retailer/purchase-register?${params.toString()}`);
                 setData(response.data.data);
                 setError(null);
-                setSelectedRowIndex(0); // Reset selection when new data loads
+                // Don't reset selection when new data loads if we have a saved position
+                if (!draftSave?.purchaseBillsSearch?.selectedRowIndex) {
+                    setSelectedRowIndex(0);
+                }
             } catch (err) {
                 setError(err.response?.data?.error || 'Failed to fetch purchase bills');
             } finally {
@@ -156,8 +179,10 @@ const PurchaseBillsList = () => {
         });
 
         setFilteredBills(filtered);
-        // Reset selected row when filters change
-        setSelectedRowIndex(0);
+        // Reset selected row when filters change, but only if we don't have a saved position
+        if (!draftSave?.purchaseBillsSearch?.selectedRowIndex) {
+            setSelectedRowIndex(0);
+        }
     }, [data.bills, searchQuery, paymentModeFilter]);
 
     // Calculate totals when filtered bills change
@@ -261,6 +286,14 @@ const PurchaseBillsList = () => {
         setData(prev => ({ ...prev, [name]: value }));
     };
 
+    const handleSearchChange = (e) => {
+        setSearchQuery(e.target.value);
+    };
+
+    const handlePaymentModeFilterChange = (e) => {
+        setPaymentModeFilter(e.target.value);
+    };
+
     const handleGenerateReport = () => {
         if (!data.fromDate || !data.toDate) {
             setError('Please select both from and to dates');
@@ -322,7 +355,7 @@ const PurchaseBillsList = () => {
                 white-space: nowrap;
             }
             th { 
-                background-color: #f2f2f2 !important; 
+                background-color: 'N/A'f2f2f2 !important; 
                 -webkit-print-color-adjust: exact; 
             }
             .print-header { 
@@ -432,16 +465,6 @@ const PurchaseBillsList = () => {
         printWindow.document.close();
     };
 
-    // const formatCurrency = (amount) => {
-    //     return parseFloat(amount || 0).toFixed(2);
-    // };
-    // const formatCurrency = (num) => {
-    //     return (num || 0).toLocaleString('en-US', {
-    //         minimumFractionDigits: 2,
-    //         maximumFractionDigits: 2
-    //     });
-    // };
-
     const formatCurrency = (num) => {
         const number = typeof num === 'string' ? parseFloat(num.replace(/,/g, '')) : Number(num) || 0;
         if (company.dateFormat === 'nepali') {
@@ -488,10 +511,6 @@ const PurchaseBillsList = () => {
             }
         }
     };
-
-    // if (loading) {
-    //     return <div className="text-center py-5">Loading...</div>;
-    // }
 
     if (error) {
         return <div className="alert alert-danger text-center py-5">{error}</div>;
@@ -566,7 +585,7 @@ const PurchaseBillsList = () => {
                                             ref={searchInputRef}
                                             placeholder="Search bills..."
                                             value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            onChange={handleSearchChange}
                                             disabled={data.bills.length === 0}
                                             autoComplete='off'
                                         />
@@ -589,7 +608,7 @@ const PurchaseBillsList = () => {
                                         id="paymentModeFilter"
                                         ref={paymentModeFilterRef}
                                         value={paymentModeFilter}
-                                        onChange={(e) => setPaymentModeFilter(e.target.value)}
+                                        onChange={handlePaymentModeFilterChange}
                                         disabled={data.bills.length === 0}
                                     >
                                         <option value="">All</option>

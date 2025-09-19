@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import NepaliDate from 'nepali-date-converter';
 import NotificationToast from '../../NotificationToast';
 import Header from '../Header';
 import Loader from '../../Loader';
+import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
 
 const EditJournalVoucher = () => {
     const { id } = useParams();
@@ -108,10 +109,39 @@ const EditJournalVoucher = () => {
         setFormData(prev => ({ ...prev, [name]: value }));
     };
 
+    // const handleRowChange = (index, field, value) => {
+    //     setFormData(prev => {
+    //         const newEntries = [...prev.entries];
+    //         newEntries[index] = { ...newEntries[index], [field]: value };
+
+    //         // If this is the last row and user is entering data in the last amount field, add a new row
+    //         if (index === newEntries.length - 1 && value !== '' &&
+    //             (field === 'debitAmount' || field === 'creditAmount')) {
+    //             newEntries.push({
+    //                 id: Date.now() + Math.random(),
+    //                 debitAccountId: '',
+    //                 debitAccountName: '',
+    //                 debitAmount: '',
+    //                 creditAccountId: '',
+    //                 creditAccountName: '',
+    //                 creditAmount: ''
+    //             });
+    //         }
+
+    //         return { ...prev, entries: newEntries };
+    //     });
+    // };
+
     const handleRowChange = (index, field, value) => {
         setFormData(prev => {
             const newEntries = [...prev.entries];
-            newEntries[index] = { ...newEntries[index], [field]: value };
+            newEntries[index] = {
+                ...newEntries[index],
+                [field]: value,
+                // Preserve original amounts when changing other fields
+                debitOriginalAmount: newEntries[index].debitOriginalAmount || 0,
+                creditOriginalAmount: newEntries[index].creditOriginalAmount || 0
+            };
 
             // If this is the last row and user is entering data in the last amount field, add a new row
             if (index === newEntries.length - 1 && value !== '' &&
@@ -121,9 +151,11 @@ const EditJournalVoucher = () => {
                     debitAccountId: '',
                     debitAccountName: '',
                     debitAmount: '',
+                    debitOriginalAmount: 0,
                     creditAccountId: '',
                     creditAccountName: '',
-                    creditAmount: ''
+                    creditAmount: '',
+                    creditOriginalAmount: 0
                 });
             }
 
@@ -442,6 +474,99 @@ const EditJournalVoucher = () => {
             }
         }
     };
+
+    // Calculate total original and new amounts for each account
+    const accountTotals = useMemo(() => {
+        const amounts = {};
+
+        formData.entries.forEach(entry => {
+            // Debit accounts
+            if (entry.debitAccountId) {
+                const accountId = entry.debitAccountId;
+                if (!amounts[accountId]) {
+                    amounts[accountId] = {
+                        originalTotal: 0,
+                        newTotal: 0,
+                        type: 'debit'
+                    };
+                }
+                amounts[accountId].originalTotal += parseFloat(entry.debitOriginalAmount) || 0;
+                amounts[accountId].newTotal += parseFloat(entry.debitAmount) || 0;
+            }
+
+            // Credit accounts
+            if (entry.creditAccountId) {
+                const accountId = entry.creditAccountId;
+                if (!amounts[accountId]) {
+                    amounts[accountId] = {
+                        originalTotal: 0,
+                        newTotal: 0,
+                        type: 'credit'
+                    };
+                }
+                amounts[accountId].originalTotal += parseFloat(entry.creditOriginalAmount) || 0;
+                amounts[accountId].newTotal += parseFloat(entry.creditAmount) || 0;
+            }
+        });
+
+        return amounts;
+    }, [formData.entries]);
+
+    useEffect(() => {
+        const fetchJournalData = async () => {
+            try {
+                setLoading(true);
+                const response = await api.get(`/api/retailer/journal/${id}`);
+                const { data } = response;
+
+                setJournal(data.data.journal);
+                setAccounts(data.data.accounts);
+                setCompanyDateFormat(data.data.companyDateFormat);
+
+                // Convert debit/credit accounts to entries format
+                const entries = [];
+
+                // Get the maximum length between debit and credit accounts
+                const maxLength = Math.max(
+                    data.data.journal.debitAccounts.length,
+                    data.data.journal.creditAccounts.length
+                );
+
+                // Pair debit and credit entries in the same row
+                for (let i = 0; i < maxLength; i++) {
+                    const debitAccount = data.data.journal.debitAccounts[i];
+                    const creditAccount = data.data.journal.creditAccounts[i];
+
+                    entries.push({
+                        id: Date.now() + Math.random(),
+                        debitAccountId: debitAccount ? debitAccount.account._id : '',
+                        debitAccountName: debitAccount ? `${debitAccount.account.uniqueNumber} - ${debitAccount.account.name}` : '',
+                        debitAmount: debitAccount ? debitAccount.debit : '',
+                        debitOriginalAmount: debitAccount ? debitAccount.debit : 0, // Store original amount
+                        creditAccountId: creditAccount ? creditAccount.account._id : '',
+                        creditAccountName: creditAccount ? `${creditAccount.account.uniqueNumber} - ${creditAccount.account.name}` : '',
+                        creditAmount: creditAccount ? creditAccount.credit : '',
+                        creditOriginalAmount: creditAccount ? creditAccount.credit : 0 // Store original amount
+                    });
+                }
+
+                // Populate form data
+                setFormData({
+                    billDate: data.data.journal.date ? data.data.journal.date : new Date().toISOString().split('T')[0],
+                    nepaliDate: new NepaliDate(data.data.journal.date).format('YYYY-MM-DD') || currentNepaliDate,
+                    description: data.data.journal.description || '',
+                    entries: entries
+                });
+
+                setLoading(false);
+            } catch (err) {
+                setError(err.response?.data?.message || 'Failed to load journal voucher');
+                setLoading(false);
+            }
+        };
+
+        fetchJournalData();
+    }, [id]);
 
     const printVoucherImmediately = (printData) => {
         // Create a temporary div to hold the print content
@@ -821,6 +946,20 @@ const EditJournalVoucher = () => {
                                                             readOnly
                                                             disabled={isCanceled}
                                                         />
+                                                        {entry.debitAccountId && (
+                                                            <div className="mt-1">
+                                                                <AccountBalanceDisplay
+                                                                    accountId={entry.debitAccountId}
+                                                                    api={api}
+                                                                    newTransactionAmount={accountTotals[entry.debitAccountId]?.newTotal || 0}
+                                                                    originalTransactionAmount={accountTotals[entry.debitAccountId]?.originalTotal || 0}
+                                                                    compact={true}
+                                                                    transactionType="payment"
+                                                                    dateFormat={companyDateFormat}
+                                                                    isEditMode={true}
+                                                                />
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td>
                                                         <input
@@ -852,6 +991,20 @@ const EditJournalVoucher = () => {
                                                             readOnly
                                                             disabled={isCanceled}
                                                         />
+                                                        {entry.creditAccountId && (
+                                                            <div className="mt-1">
+                                                                <AccountBalanceDisplay
+                                                                    accountId={entry.creditAccountId}
+                                                                    api={api}
+                                                                    newTransactionAmount={accountTotals[entry.creditAccountId]?.newTotal || 0}
+                                                                    originalTransactionAmount={accountTotals[entry.creditAccountId]?.originalTotal || 0}
+                                                                    compact={true}
+                                                                    transactionType="receipt"
+                                                                    dateFormat={companyDateFormat}
+                                                                    isEditMode={true}
+                                                                />
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     <td>
                                                         <input

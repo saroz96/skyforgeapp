@@ -28,20 +28,20 @@ async function checkFiscalYearDateRange(req, res, next) {
         const { startDate, endDate, dateFormat } = req.session.currentFiscalYear;
 
         // Determine the type of entry to dynamically set the redirect URL
-        let redirectUrl;
-        const routePath = req.route.path; // Get the current route path
+        // let redirectUrl;
+        // const routePath = req.route.path; // Get the current route path
 
-        if (routePath.includes('purchase-bills/edit')) {
-            redirectUrl = '/purchase-bills-list'
-        } else if (routePath.includes('purchase-bills')) {
-            redirectUrl = '/purchase-bills'; // Redirect to purchase entry page
-        } else if (routePath.includes('billsTrackBatchOpen')) {
-            redirectUrl = '/billsTrackBatchOpen'
-        } else if (routePath.includes('bills')) {
-            redirectUrl = '/bills'; // Redirect to sales entry page
-        } else {
-            redirectUrl = '/'; // Default redirect URL
-        }
+        // if (routePath.includes('purchase-bills/edit')) {
+        //     redirectUrl = '/purchase-bills-list'
+        // } else if (routePath.includes('purchase-bills')) {
+        //     redirectUrl = '/purchase-bills'; // Redirect to purchase entry page
+        // } else if (routePath.includes('billsTrackBatchOpen')) {
+        //     redirectUrl = '/billsTrackBatchOpen'
+        // } else if (routePath.includes('bills')) {
+        //     redirectUrl = '/bills'; // Redirect to sales entry page
+        // } else {
+        //     redirectUrl = '/'; // Default redirect URL
+        // }
 
         // Parse the entry date based on the company's selected date format
         // let entryDate;
