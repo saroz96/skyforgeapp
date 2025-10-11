@@ -58,6 +58,6 @@ const SettingsSchema = new Schema({
 });
 
 // Ensure one Settings document per company
-SettingsSchema.index({ company: 1, userId: 1}, { unique: true });
+SettingsSchema.index({ company: 1, userId: 1, fiscalYear: 1 }, { unique: true });
 
 module.exports = mongoose.model('Settings', SettingsSchema);

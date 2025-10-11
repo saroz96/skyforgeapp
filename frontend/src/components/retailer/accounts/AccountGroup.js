@@ -6,9 +6,9 @@ import Button from 'react-bootstrap/Button';
 import Form from 'react-bootstrap/Form';
 import Table from 'react-bootstrap/Table';
 import Spinner from 'react-bootstrap/Spinner';
-import Header from '../retailer/Header';
-import NotificationToast from '../NotificationToast';
-import ProductModal from './dashboard/modals/ProductModal';
+import Header from '../Header';
+import NotificationToast from '../../NotificationToast';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const AccountGroups = () => {
     const navigate = useNavigate();

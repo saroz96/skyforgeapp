@@ -57,7 +57,7 @@
 //                         error: null,
 //                         isFresh: true
 //                     };
-                    
+
 //                     setStats(freshData);
 //                     setStatsCardDraftSave({
 //                         cashBalance: financialSummary.cashBalance,
@@ -308,7 +308,7 @@ const StatsCards = () => {
         // If we have draft data, show it immediately and fetch fresh in background
         if (statsCardDraftSave) {
             fetchFreshData().catch(e => console.log('Background update failed:', e));
-        } 
+        }
         // If no draft data, fetch fresh data
         else {
             fetchFreshData();

@@ -129,156 +129,117 @@ router.get('/items', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ens
     }
 });
 
-// router.get('/items/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected, async (req, res) => {
-//     const companyId = req.session.currentCompany;
-//     const currentCompanyName = req.session.currentCompanyName;
-
-//     if (!companyId) {
-//         return res.status(400).json({
-//             success: false,
-//             error: 'Company ID is required'
-//         });
-//     }
-
-//     try {
-//         const company = await Company.findById(companyId).select('renewalDate fiscalYear dateFormat').populate('fiscalYear');
-
-//         // Check if fiscal year is already in the session
-//         let fiscalYear = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
-//         let currentFiscalYear = null;
-
-//         if (fiscalYear) {
-//             // Fetch the current fiscal year from the database
-//             currentFiscalYear = await FiscalYear.findById(fiscalYear);
-//         }
-
-//         // If no fiscal year found in session or no fiscal year in the company, set it
-//         if (!currentFiscalYear && company.fiscalYear) {
-//             currentFiscalYear = company.fiscalYear;
-
-//             // Set the fiscal year in the session
-//             req.session.currentFiscalYear = {
-//                 id: currentFiscalYear._id.toString(),
-//                 startDate: currentFiscalYear.startDate,
-//                 endDate: currentFiscalYear.endDate,
-//                 name: currentFiscalYear.name,
-//                 dateFormat: currentFiscalYear.dateFormat,
-//                 isActive: currentFiscalYear.isActive
-//             };
-
-//             // Assign fiscal year for further use
-//             fiscalYear = req.session.currentFiscalYear.id;
-//         }
-
-//         // If no fiscal year is still found in session, return an error
-//         if (!fiscalYear) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No fiscal year found in session.'
-//             });
-//         }
-
-//         // Fetch the item details along with the category and unit data
-//         const item = await Item.findOne({ _id: req.params.id, company: companyId })
-//             .populate('category')
-//             .populate('unit')
-//             .populate('mainUnit')
-//             .populate('WSUnit')
-//             .populate({
-//                 path: 'composition',
-//                 select: 'name uniqueNumber'
-//             })
-//             .select('name hscode vatStatus mainUnit WSUnit unit category composition status')
-//             .lean();
-
-//         if (!item) {
-//             return res.status(404).json({
-//                 success: false,
-//                 error: 'Item not found'
-//             });
-//         }
-
-//         // Check if item has openingStockByFiscalYear array
-//         if (!item.openingStockByFiscalYear || !Array.isArray(item.openingStockByFiscalYear)) {
-//             return res.status(400).json({
-//                 success: false,
-//                 error: 'No opening stock information available for this item.'
-//             });
-//         }
-
-//         // Find the opening stock for the current fiscal year
-//         const openingStockForFiscalYear = item.openingStockByFiscalYear.find(stockEntry =>
-//             stockEntry.fiscalYear && stockEntry.fiscalYear.toString() === fiscalYear
-//         );
-
-//         // Default to 0 if no opening stock is found for the fiscal year
-//         const openingStock = openingStockForFiscalYear ? openingStockForFiscalYear.openingStock : 0;
-//         const openingStockBalance = openingStockForFiscalYear ? openingStockForFiscalYear.openingStockBalance : 0;
-//         const salesPrice = openingStockForFiscalYear ? openingStockForFiscalYear.salesPrice : 0;
-//         const purchasePrice = openingStockForFiscalYear ? openingStockForFiscalYear.purchasePrice : 0;
-
-//         // Process stock entries
-//         const stockEntries = item.stockEntries.map(entry => ({
-//             ...entry,
-//             expiryDate: entry.expiryDate.toISOString().split('T')[0],
-//             barcodeData: `${currentCompanyName}|${item.uniqueNumber}|${entry.mrp}|${entry.batchNumber}|${entry.expiryDate.toISOString().split('T')[0]}`
-//         }));
-
-//         // Get user's barcode preferences
-//         const barcodePreferences = await BarcodePreference.findOne({
-//             user: req.user._id
-//         });
-
-//         // Create default preferences if none exist
-//         const printPreferences = barcodePreferences || {
-//             labelWidth: 70,
-//             labelHeight: 40,
-//             labelsPerRow: 3,
-//             barcodeType: 'code128',
-//             defaultQuantity: 1
-//         };
-
-//         // Prepare the response data
-//         const responseData = {
-//             success: true,
-//             data: {
-//                 company,
-//                 currentFiscalYear,
-//                 item,
-//                 stockInfo: {
-//                     openingStock,
-//                     openingStockBalance,
-//                     salesPrice,
-//                     purchasePrice
-//                 },
-//                 stockEntries,
-//                 printPreferences,
-//                 barcodeBaseUrl: `/item/${item._id}/barcode`,
-//                 fiscalYear,
-//                 currentCompanyName,
-//                 user: {
-//                     id: req.user._id,
-//                     isAdmin: req.user.isAdmin,
-//                     role: req.user.role,
-//                     preferences: req.user.preferences
-//                 },
-//                 theme: req.user.preferences?.theme || 'light',
-//                 isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
-//             }
-//         };
-
-//         res.json(responseData);
-
-//     } catch (err) {
-//         console.error(err);
-//         res.status(500).json({
-//             success: false,
-//             error: 'Server error',
-//             message: err.message
-//         });
-//     }
+// const NodeCache = require('node-cache');
+// const myCache = new NodeCache({ 
+//   stdTTL: 300,      // 5 minutes default TTL
+//   checkperiod: 60,   // Check for expired keys every 60 seconds
+//   useClones: false   // ⭐ Crucial: Disable cloning for Mongoose docs
 // });
 
+// router.get('/items', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, async (req, res) => {
+//     try {
+//         const companyId = req.session.currentCompany;
+        
+//         // Create a unique cache key based on request parameters
+//         const cacheKey = `items_${companyId}_${req.session.currentFiscalYear || 'noFY'}`;
+        
+//         // Check if data exists in cache
+//         const cachedData = myCache.get(cacheKey);
+//         if (cachedData) {
+//             console.log('Serving from cache');
+//             return res.json(cachedData);
+//         }
+
+//         // Parallelize all independent queries
+//         const [
+//             company,
+//             items,
+//             categories,
+//             itemsCompanies,
+//             units,
+//             mainUnits,
+//             composition
+//         ] = await Promise.all([
+//             Company.findById(companyId).select('renewalDate fiscalYear dateFormat vatEnabled').lean(),
+//             Item.find({ company: companyId })
+//                 .populate('category', 'name')
+//                 .populate('itemsCompany', 'name')
+//                 .populate('unit', 'name')
+//                 .populate('mainUnit', 'name')
+//                 .populate('composition', 'name uniqueNumber')
+//                 .populate({
+//                     path: 'stockEntries',
+//                     select: 'quantity'
+//                 })
+//                 .lean(),
+//             Category.find({ company: companyId }).lean(),
+//             itemsCompany.find({ company: companyId }).lean(),
+//             Unit.find({ company: companyId }).lean(),
+//             MainUnit.find({ company: companyId }).lean(),
+//             Composition.find({ company: companyId }).lean()
+//         ]);
+
+//         // Get transaction existence in a single query
+//         const itemIds = items.map(item => item._id);
+//         const transactions = await Transaction.find({
+//             item: { $in: itemIds },
+//             company: companyId
+//         }).select('item').lean();
+
+//         const transactionItemIds = new Set(transactions.map(t => t.item.toString()));
+
+//         // Add hasTransactions flag
+//         const itemsWithFlags = items.map(item => ({
+//             ...item,
+//             hasTransactions: transactionItemIds.has(item._id.toString()) ? 'true' : 'false',
+//             currentStock: item.stockEntries && item.stockEntries.length > 0
+//                 ? item.stockEntries[0].quantity
+//                 : 0,
+//             stockEntries: item.stockEntries || []
+//         }));
+
+//         // Get current fiscal year
+//         let currentFiscalYear = req.session.currentFiscalYear;
+//         if (!currentFiscalYear && company.fiscalYear) {
+//             currentFiscalYear = await FiscalYear.findById(company.fiscalYear).lean();
+//         }
+
+//         // Nepali date calculation
+//         const today = new Date();
+//         const nepaliDate = new NepaliDate(today).format('YYYY-MM-DD');
+
+//         // Prepare response data
+//         const responseData = {
+//             success: true,
+//             items: itemsWithFlags,
+//             company,
+//             currentFiscalYear,
+//             vatEnabled: company?.vatEnabled || false,
+//             categories,
+//             itemsCompanies,
+//             units,
+//             mainUnits,
+//             composition,
+//             companyId,
+//             currentCompanyName: req.session.currentCompanyName || '',
+//             companyDateFormat: company?.dateFormat || 'english',
+//             nepaliDate,
+//             fiscalYear: currentFiscalYear?._id || null,
+//             user: req.user,
+//             theme: req.user.preferences?.theme || 'light',
+//             isAdminOrSupervisor: req.user.isAdmin || req.user.role === 'Supervisor'
+//         };
+
+//         // Store data in cache
+//         myCache.set(cacheKey, responseData);
+        
+//         console.log('Data cached with key:', cacheKey);
+//         res.json(responseData);
+//     } catch (error) {
+//         console.error("Error fetching items:", error);
+//         res.status(500).json({ error: 'Failed to fetch items' });
+//     }
+// });
 
 // Route to get items with reorder level, current stock, and needed stock
 router.get('/items/reorder', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {

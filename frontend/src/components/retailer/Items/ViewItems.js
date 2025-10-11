@@ -14,7 +14,7 @@ import {
 } from 'react-bootstrap';
 import { FaBarcode, FaArrowLeft } from 'react-icons/fa';
 import axios from 'axios';
-import NotificationToast from './NotificationToast';
+import NotificationToast from '../../NotificationToast';
 
 const ViewItems = () => {
     const { id } = useParams();

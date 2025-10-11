@@ -9,6 +9,8 @@ import NotificationToast from '../../NotificationToast';
 import { calculateExpiryStatus } from '../dashboard/modals/ExpiryStatus';
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
+import useDebounce from '../../../hooks/useDebounce';
+import VirtualizedItemList from '../../VirtualizedItemList';
 
 const AddCashSalesReturn = () => {
     const navigate = useNavigate();
@@ -59,6 +61,11 @@ const AddCashSalesReturn = () => {
     const [currentFocus, setCurrentFocus] = useState(0);
     const [isFirstLoad, setIsFirstLoad] = useState(true);
     const [showProductModal, setShowProductModal] = useState(false);
+    // Add these state variables with your existing state declarations
+    const [searchQuery, setSearchQuery] = useState('');
+    const [lastSearchQuery, setLastSearchQuery] = useState(''); // Store the last search
+    const [shouldShowLastSearchResults, setShouldShowLastSearchResults] = useState(false);
+    const debouncedSearchQuery = useDebounce(searchQuery, 50);
 
     const api = axios.create({
         baseURL: process.env.REACT_APP_API_BASE_URL,
@@ -168,33 +175,52 @@ const AddCashSalesReturn = () => {
         setShowAccountModal(false);
     };
 
+    // const handleItemSearch = (e) => {
+    //     const query = e.target.value.toLowerCase();
+
+    //     if (query.length === 0) {
+    //         setFilteredItems([]);
+    //         return;
+    //     }
+
+    //     let filtered = allItems.filter(item => {
+    //         const matchesSearch = item.name.toLowerCase().includes(query) ||
+    //             (item.hscode && item.hscode.toString().toLowerCase().includes(query)) ||
+    //             (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(query));
+
+    //         if (formData.isVatExempt === 'all') {
+    //             return matchesSearch;
+    //         } else if (formData.isVatExempt === 'false') {
+    //             return matchesSearch && item.vatStatus === 'vatable';
+    //         } else if (formData.isVatExempt === 'true') {
+    //             return matchesSearch && item.vatStatus === 'vatExempt';
+    //         }
+    //         return matchesSearch;
+    //     }).sort((a, b) => a.name.localeCompare(b.name));
+
+    //     setFilteredItems(filtered);
+    // };
+
     const handleItemSearch = (e) => {
         const query = e.target.value.toLowerCase();
+        setSearchQuery(query);
 
-        if (query.length === 0) {
-            setFilteredItems([]);
-            return;
+        // When user starts typing, disable showing last search results
+        if (query.length > 0) {
+            setShouldShowLastSearchResults(false);
         }
 
-        let filtered = allItems.filter(item => {
-            const matchesSearch = item.name.toLowerCase().includes(query) ||
-                (item.hscode && item.hscode.toString().toLowerCase().includes(query)) ||
-                (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(query));
-
-            if (formData.isVatExempt === 'all') {
-                return matchesSearch;
-            } else if (formData.isVatExempt === 'false') {
-                return matchesSearch && item.vatStatus === 'vatable';
-            } else if (formData.isVatExempt === 'true') {
-                return matchesSearch && item.vatStatus === 'vatExempt';
-            }
-            return matchesSearch;
-        }).sort((a, b) => a.name.localeCompare(b.name));
-
-        setFilteredItems(filtered);
+        setShowItemDropdown(true);
     };
 
     const addItemToBill = (item) => {
+
+        // Store the current search query before clearing
+        if (itemSearchRef.current?.value) {
+            setLastSearchQuery(itemSearchRef.current.value);
+            setShouldShowLastSearchResults(true);
+        }
+
         const newItem = {
             item: item._id,
             uniqueNumber: item.uniqueNumber || 'N/A',
@@ -211,7 +237,13 @@ const AddCashSalesReturn = () => {
 
         setItems([...items, newItem]);
         setShowItemDropdown(false);
-        itemSearchRef.current.value = '';
+        // itemSearchRef.current.value = '';
+
+        // Clear the input field but preserve the search query in memory
+        setSearchQuery('');
+        if (itemSearchRef.current) {
+            itemSearchRef.current.value = '';
+        }
 
         setTimeout(() => {
             document.getElementById(`batchNumber-${items.length}`)?.focus();
@@ -222,6 +254,62 @@ const AddCashSalesReturn = () => {
         const today = new Date();
         today.setFullYear(today.getFullYear() + 2);
         return today.toISOString().split('T')[0];
+    };
+
+    // Memoized filtered items calculation
+    const memoizedFilteredItems = React.useMemo(() => {
+        // If we should show last search results and there's a last search query
+        if (shouldShowLastSearchResults && lastSearchQuery && !searchQuery) {
+            return allItems.filter(item => {
+                const matchesSearch = item.name.toLowerCase().includes(lastSearchQuery.toLowerCase()) ||
+                    (item.hscode && item.hscode.toString().toLowerCase().includes(lastSearchQuery.toLowerCase())) ||
+                    (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(lastSearchQuery.toLowerCase())) ||
+                    (item.category && item.category.name.toLowerCase().includes(lastSearchQuery.toLowerCase()));
+
+                if (formData.isVatExempt === 'all') return matchesSearch;
+                if (formData.isVatExempt === 'false') return matchesSearch && item.vatStatus === 'vatable';
+                if (formData.isVatExempt === 'true') return matchesSearch && item.vatStatus === 'vatExempt';
+                return matchesSearch;
+            });
+        }
+
+        // Normal search behavior
+        if (!searchQuery && allItems.length > 0) {
+            return allItems.filter(item => {
+                if (formData.isVatExempt === 'all') return true;
+                if (formData.isVatExempt === 'false') return item.vatStatus === 'vatable';
+                if (formData.isVatExempt === 'true') return item.vatStatus === 'vatExempt';
+                return true;
+            });
+        }
+
+        if (searchQuery.length === 0) return [];
+
+        return allItems.filter(item => {
+            const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                (item.hscode && item.hscode.toString().toLowerCase().includes(searchQuery.toLowerCase())) ||
+                (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(searchQuery.toLowerCase())) ||
+                (item.category && item.category.name.toLowerCase().includes(searchQuery.toLowerCase()));
+
+            if (formData.isVatExempt === 'all') return matchesSearch;
+            if (formData.isVatExempt === 'false') return matchesSearch && item.vatStatus === 'vatable';
+            if (formData.isVatExempt === 'true') return matchesSearch && item.vatStatus === 'vatExempt';
+            return matchesSearch;
+        });
+    }, [allItems, formData.isVatExempt, searchQuery, lastSearchQuery, shouldShowLastSearchResults]);
+
+    // Update your search input's onFocus handler
+    const handleSearchFocus = () => {
+        setShowItemDropdown(true);
+
+        // If we have a last search query and the input is empty, show those results
+        if (lastSearchQuery && !searchQuery) {
+            setShouldShowLastSearchResults(true);
+        }
+
+        document.querySelectorAll('.dropdown-item').forEach(item => {
+            item.classList.remove('active');
+        });
     };
 
     const updateItemField = (index, field, value) => {
@@ -348,6 +436,15 @@ const AddCashSalesReturn = () => {
         }
     };
 
+    // Add this useEffect to reset search memory
+    useEffect(() => {
+        return () => {
+            // Reset search memory when component unmounts
+            setLastSearchQuery('');
+            setShouldShowLastSearchResults(false);
+        };
+    }, []);
+
     const resetForm = async () => {
         try {
             setIsLoading(true); // Show loading state while refreshing data
@@ -387,6 +484,15 @@ const AddCashSalesReturn = () => {
             setFilteredAccounts([]); // Reset filtered accounts
             setNextBillNumber(data.data.nextSalesReturnBillNumber);
             setItems([]);
+
+            // Reset search memory
+            setSearchQuery('');
+            setLastSearchQuery('');
+            setShouldShowLastSearchResults(false);
+
+            if (itemSearchRef.current) {
+                itemSearchRef.current.value = '';
+            }
 
             // Clear the account search input if it exists
             if (accountSearchRef.current) {
@@ -567,6 +673,74 @@ const AddCashSalesReturn = () => {
             document.getElementById(`batchNumber-${items.length - 1}`)?.focus();
         }
     };
+
+    // Memoized dropdown component
+    const ItemDropdown = React.useMemo(() => {
+        if (!showItemDropdown) return null;
+
+        const itemsToShow = memoizedFilteredItems;
+
+        // Determine what message to show
+        let message = null;
+        if (itemsToShow.length === 0) {
+            if (shouldShowLastSearchResults && lastSearchQuery) {
+                message = `No items found matching "${lastSearchQuery}"`;
+            } else if (searchQuery) {
+                message = `No items found matching "${searchQuery}"`;
+            } else {
+                message = "No items available";
+            }
+        }
+
+        return (
+            <div
+                id="dropdownMenu"
+                className="dropdown-menu show"
+                style={{
+                    maxHeight: '280px',
+                    height: '280px',
+                    overflow: 'hidden',
+                    position: 'absolute',
+                    width: '100%',
+                    zIndex: 1000,
+                    border: '1px solid #ddd',
+                    borderRadius: '4px'
+                }}
+                ref={itemDropdownRef}
+            >
+                <div className="dropdown-header" style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(7, 1fr)',
+                    alignItems: 'center',
+                    padding: '0 10px',
+                    height: '40px',
+                    background: '#f0f0f0',
+                    fontWeight: 'bold',
+                    borderBottom: '1px solid #dee2e6'
+                }}>
+                    <div><strong>#</strong></div>
+                    <div><strong>HSN</strong></div>
+                    <div><strong>Description</strong></div>
+                    <div><strong>Category</strong></div>
+                    <div><strong>Qty</strong></div>
+                    <div><strong>Unit</strong></div>
+                    <div><strong>Rate</strong></div>
+                </div>
+
+                {itemsToShow.length > 0 ? (
+                    <VirtualizedItemList
+                        items={itemsToShow}
+                        onItemClick={addItemToBill}
+                        searchRef={itemSearchRef}
+                    />
+                ) : (
+                    <div className="text-center py-3 text-muted">
+                        {message}
+                    </div>
+                )}
+            </div>
+        );
+    }, [showItemDropdown, memoizedFilteredItems, searchQuery, lastSearchQuery, shouldShowLastSearchResults]);
 
     return (
         <div className="container-fluid">
@@ -958,18 +1132,11 @@ const AddCashSalesReturn = () => {
                                     type="text"
                                     id="itemSearch"
                                     className="form-control"
-                                    placeholder="Search for an item"
+                                    placeholder="Search item (Press F6 to create new item)"
                                     autoComplete='off'
-                                    onChange={(e) => {
-                                        handleItemSearch(e);
-                                        setShowItemDropdown(true);
-                                    }}
-                                    onFocus={() => {
-                                        setShowItemDropdown(true);
-                                        document.querySelectorAll('.dropdown-item').forEach(item => {
-                                            item.classList.remove('active');
-                                        });
-                                    }}
+                                    value={searchQuery}
+                                    onChange={handleItemSearch}
+                                    onFocus={handleSearchFocus}
                                     ref={itemSearchRef}
                                     onKeyDown={(e) => {
                                         if (e.key === 'ArrowDown') {
@@ -980,21 +1147,16 @@ const AddCashSalesReturn = () => {
                                                 firstItem.focus();
                                             }
                                         } else if (e.key === 'Enter') {
-                                            // Always prevent default to stop form submission
                                             e.preventDefault();
-
-                                            // Handle adding item if one is selected
                                             const activeItem = document.querySelector('.dropdown-item.active');
                                             if (activeItem) {
                                                 const index = parseInt(activeItem.getAttribute('data-index'));
-                                                const filteredItem = filteredItems.length > 0 ? filteredItems[index] : allItems[index];
-                                                if (filteredItem) {
-                                                    addItemToBill(filteredItem);
+                                                const itemToAdd = memoizedFilteredItems[index];
+                                                if (itemToAdd) {
+                                                    addItemToBill(itemToAdd);
                                                 }
-                                            }
-                                            // Move to discount if search is empty AND there are items
-                                            else if (!e.target.value && items.length > 0) {
-                                                setShowItemDropdown(false); // Hide dropdown first
+                                            } else if (!searchQuery && items.length > 0) {
+                                                setShowItemDropdown(false);
                                                 setTimeout(() => {
                                                     document.getElementById('discountPercentage')?.focus();
                                                 }, 0);
@@ -1002,181 +1164,9 @@ const AddCashSalesReturn = () => {
                                         }
                                     }}
                                 />
-                                {showItemDropdown && (
-                                    <div
-                                        id="dropdownMenu"
-                                        className="dropdown-menu show"
-                                        style={{
-                                            maxHeight: '280px',
-                                            height: '280px',
-                                            overflowY: 'auto',
-                                            position: 'absolute',
-                                            width: '100%',
-                                            zIndex: 1000,
-                                            border: '1px solid #ddd',
-                                            borderRadius: '4px'
-                                        }}
-                                        ref={itemDropdownRef}
-                                    >
-                                        <div className="dropdown-header" style={{
-                                            display: 'grid',
-                                            gridTemplateColumns: 'repeat(7, 1fr)',
-                                            alignItems: 'center',
-                                            padding: '0 10px',
-                                            height: '40px',
-                                            background: '#f0f0f0',
-                                            fontWeight: 'bold',
-                                            borderBottom: '1px solid #dee2e6'
-                                        }}>
-                                            <div><strong>#</strong></div>
-                                            <div><strong>HSN</strong></div>
-                                            <div><strong>Description</strong></div>
-                                            <div><strong>Category</strong></div>
-                                            <div><strong>Qty</strong></div>
-                                            <div><strong>Unit</strong></div>
-                                            <div><strong>Rate</strong></div>
-                                        </div>
-
-                                        {/* Show items or no items message */}
-                                        {filteredItems.length > 0 ? (
-                                            filteredItems
-                                                .sort((a, b) => a.name.localeCompare(b.name))
-                                                .map((item, index) => (
-                                                    <div
-                                                        key={index}
-                                                        data-index={index}
-                                                        className={`dropdown-item ${item.vatStatus === 'vatable' ? 'vatable' : 'vatExempt'} expiry-${calculateExpiryStatus(item)}`}
-                                                        style={{
-                                                            height: '40px',
-                                                            display: 'grid',
-                                                            gridTemplateColumns: 'repeat(7, 1fr)',
-                                                            alignItems: 'center',
-                                                            padding: '0 10px',
-                                                            borderBottom: '1px solid #eee',
-                                                            cursor: 'pointer'
-                                                        }}
-                                                        onClick={() => addItemToBill(item)}
-                                                        tabIndex={0}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                addItemToBill(item);
-                                                            } else if (e.key === 'ArrowDown') {
-                                                                e.preventDefault();
-                                                                const nextItem = e.target.nextElementSibling;
-                                                                if (nextItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    nextItem.classList.add('active');
-                                                                    nextItem.focus();
-                                                                }
-                                                            } else if (e.key === 'ArrowUp') {
-                                                                e.preventDefault();
-                                                                const prevItem = e.target.previousElementSibling;
-                                                                if (prevItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    prevItem.classList.add('active');
-                                                                    prevItem.focus();
-                                                                } else {
-                                                                    itemSearchRef.current.focus();
-                                                                }
-                                                            }
-                                                        }}
-                                                        onFocus={(e) => {
-                                                            document.querySelectorAll('.dropdown-item').forEach(item => {
-                                                                item.classList.remove('active');
-                                                            });
-                                                            e.target.classList.add('active');
-                                                        }}
-                                                    >
-                                                        <div>{item.uniqueNumber || 'N/A'}</div>
-                                                        <div>{item.hscode || 'N/A'}</div>
-                                                        <div className="dropdown-items-name">{item.name}</div>
-                                                        <div>{item.category?.name || 'No Category'}</div>
-                                                        <div>{item.stock || 0}</div>
-                                                        <div>{item.unit?.name || ''}</div>
-                                                        <div>Rs.{item.latestPuPrice || 0}</div>
-                                                    </div>
-                                                ))
-                                        ) : itemSearchRef.current?.value ? (
-                                            <div className="text-center py-3 text-muted">
-                                                No items found matching "{itemSearchRef.current.value}"
-                                            </div>
-                                        ) : allItems.length > 0 ? (
-                                            allItems
-                                                // Filter items based on VAT selection
-                                                .filter(item => {
-                                                    if (formData.isVatExempt === 'all') return true;
-                                                    if (formData.isVatExempt === 'false') return item.vatStatus === 'vatable';
-                                                    if (formData.isVatExempt === 'true') return item.vatStatus === 'vatExempt';
-                                                    return true;
-                                                })
-                                                .sort((a, b) => a.name.localeCompare(b.name))
-                                                .map((item, index) => (
-                                                    <div
-                                                        key={index}
-                                                        data-index={index}
-                                                        className={`dropdown-item ${item.vatStatus === 'vatable' ? 'vatable' : 'vatExempt'}`}
-                                                        style={{
-                                                            height: '40px',
-                                                            display: 'grid',
-                                                            gridTemplateColumns: 'repeat(7, 1fr)',
-                                                            alignItems: 'center',
-                                                            padding: '0 10px',
-                                                            borderBottom: '1px solid #eee',
-                                                            cursor: 'pointer'
-                                                        }}
-                                                        onClick={() => addItemToBill(item)}
-                                                        tabIndex={0}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                addItemToBill(item);
-                                                            } else if (e.key === 'ArrowDown') {
-                                                                e.preventDefault();
-                                                                const nextItem = e.target.nextElementSibling;
-                                                                if (nextItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    nextItem.classList.add('active');
-                                                                    nextItem.focus();
-                                                                }
-                                                            } else if (e.key === 'ArrowUp') {
-                                                                e.preventDefault();
-                                                                const prevItem = e.target.previousElementSibling;
-                                                                if (prevItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    prevItem.classList.add('active');
-                                                                    prevItem.focus();
-                                                                } else {
-                                                                    itemSearchRef.current.focus();
-                                                                }
-                                                            }
-                                                        }}
-                                                        onFocus={(e) => {
-                                                            document.querySelectorAll('.dropdown-item').forEach(item => {
-                                                                item.classList.remove('active');
-                                                            });
-                                                            e.target.classList.add('active');
-                                                        }}
-                                                    >
-                                                        <div>{item.uniqueNumber || 'N/A'}</div>
-                                                        <div>{item.hscode || 'N/A'}</div>
-                                                        <div className="dropdown-items-name">{item.name}</div>
-                                                        <div>{item.category?.name || 'No Category'}</div>
-                                                        <div>{item.stock || 0}</div>
-                                                        <div>{item.unit?.name || ''}</div>
-                                                        <div>Rs.{item.latestPuPrice || 0}</div>
-                                                    </div>
-                                                ))
-                                        ) : (
-                                            <div className="text-center py-3 text-muted">
-                                                No items available
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                                {ItemDropdown}
                             </div>
                         </div>
-
                         <div className="table-responsive">
                             <table className="table table-bordered">
                                 <thead>

@@ -90,7 +90,7 @@ router.get('/retailerDashboard/indexv1', isLoggedIn, ensureAuthenticated, ensure
                 {
                     $group: {
                         _id: null,
-                        totalAmount: { $sum: { $add: ['$taxableAmount', '$nonVatSales'] } }
+                        totalAmount: { $sum: { $add: ['$totalAmount'] } }
                     }
                 }
             ]),
@@ -104,7 +104,7 @@ router.get('/retailerDashboard/indexv1', isLoggedIn, ensureAuthenticated, ensure
                 {
                     $group: {
                         _id: null,
-                        totalAmount: { $sum: { $add: ['$taxableAmount', '$nonVatSalesReturn'] } }
+                        totalAmount: { $sum: { $add: ['$totalAmount'] } }
                     }
                 }
             ]),
@@ -290,7 +290,7 @@ router.get('/retailerDashboard/indexv1', isLoggedIn, ensureAuthenticated, ensure
                             year: { $year: "$date" },
                             month: { $month: "$date" }
                         },
-                        totalSales: { $sum: { $add: ["$taxableAmount", "$nonVatSales"] } }
+                        totalSales: { $sum: { $add: ["$totalAmount"] } }
                     }
                 },
                 { $sort: { "_id.year": 1, "_id.month": 1 } }
@@ -308,7 +308,7 @@ router.get('/retailerDashboard/indexv1', isLoggedIn, ensureAuthenticated, ensure
                             year: { $year: "$date" },
                             month: { $month: "$date" }
                         },
-                        totalReturns: { $sum: { $add: ["$taxableAmount", "$nonVatSalesReturn"] } }
+                        totalReturns: { $sum: { $add: ["$totalAmount"] } }
                     }
                 },
                 { $sort: { "_id.year": 1, "_id.month": 1 } }

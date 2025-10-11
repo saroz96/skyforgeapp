@@ -14,10 +14,14 @@ const userSchema = new mongoose.Schema({
         match: [/.+@.+\..+/, 'Please enter a valid email address']
     },
     password: { type: String, required: true },
-    company: {
+    // company: {
+    //     type: mongoose.Schema.Types.ObjectId,
+    //     ref: 'Company'
+    // },
+    company: [{
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Company'
-    },
+    }],
     fiscalYear: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'FiscalYear'

@@ -358,6 +358,535 @@ router.get('/sales-register', isLoggedIn, ensureAuthenticated, ensureCompanySele
     }
 });
 
+// router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, checkCreditLimit, async (req, res) => {
+//     if (req.tradeType !== 'retailer') {
+//         return res.status(403).json({
+//             success: false,
+//             error: 'Access forbidden for this trade type'
+//         });
+//     }
+
+//     const session = await mongoose.startSession();
+//     session.startTransaction();
+
+//     try {
+//         const {
+//             accountId,
+//             items,
+//             vatPercentage,
+//             transactionDateRoman,
+//             transactionDateNepali,
+//             billDate,
+//             nepaliDate,
+//             isVatExempt,
+//             discountPercentage,
+//             paymentMode,
+//             roundOffAmount: manualRoundOffAmount,
+//         } = req.body;
+
+//         const companyId = req.session.currentCompany;
+//         const currentFiscalYear = req.session.currentFiscalYear.id;
+//         const fiscalYearId = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+//         const userId = req.user._id;
+
+//         // Validation checks
+//         if (!companyId) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({
+//                 success: false,
+//                 error: 'Company ID is required.'
+//             });
+//         }
+//         if (!isVatExempt) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({
+//                 success: false,
+//                 error: 'Invalid vat selection.'
+//             });
+//         }
+//         if (!paymentMode) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({
+//                 success: false,
+//                 error: 'Invalid payment mode.'
+//             });
+//         }
+
+//         const isVatExemptBool = isVatExempt === 'true' || isVatExempt === true;
+//         const isVatAll = isVatExempt === 'all';
+//         const discount = parseFloat(discountPercentage) || 0;
+
+//         let subTotal = 0;
+//         let vatAmount = 0;
+//         let totalTaxableAmount = 0;
+//         let totalNonTaxableAmount = 0;
+//         let hasVatableItems = false;
+//         let hasNonVatableItems = false;
+
+//         const accounts = await Account.findOne({ _id: accountId, company: companyId }).session(session);
+//         if (!accounts) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({
+//                 success: false,
+//                 error: 'Invalid account for this company'
+//             });
+//         }
+
+//         // Validate items and calculate amounts
+//         for (let i = 0; i < items.length; i++) {
+//             const item = items[i];
+//             const product = await Item.findById(item.item).session(session);
+
+//             if (!product) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(404).json({
+//                     success: false,
+//                     error: `Item with id ${item.item} not found`
+//                 });
+//             }
+
+//             const itemTotal = parseFloat(item.price) * parseFloat(item.quantity, 10);
+//             subTotal += itemTotal;
+
+//             if (product.vatStatus === 'vatable') {
+//                 hasVatableItems = true;
+//                 totalTaxableAmount += itemTotal;
+//             } else {
+//                 hasNonVatableItems = true;
+//                 totalNonTaxableAmount += itemTotal;
+//             }
+
+//             const availableStock = product.stockEntries.reduce((acc, entry) => acc + entry.quantity, 0);
+//             if (availableStock < item.quantity) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(400).json({
+//                     success: false,
+//                     error: `Not enough stock for item: ${product.name}. Available: ${availableStock}, Required: ${item.quantity}`
+//                 });
+//             }
+//         }
+
+//         // VAT validation
+//         if (isVatExempt !== 'all') {
+//             if (isVatExemptBool && hasVatableItems) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(400).json({
+//                     success: false,
+//                     error: 'Cannot save VAT exempt bill with vatable items'
+//                 });
+//             }
+
+//             if (!isVatExemptBool && hasNonVatableItems) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(400).json({
+//                     success: false,
+//                     error: 'Cannot save bill with non-vatable items when VAT is applied'
+//                 });
+//             }
+//         }
+
+//         // Calculate amounts
+//         const discountForTaxable = (totalTaxableAmount * discount) / 100;
+//         const discountForNonTaxable = (totalNonTaxableAmount * discount) / 100;
+
+//         const finalTaxableAmount = totalTaxableAmount - discountForTaxable;
+//         const finalNonTaxableAmount = totalNonTaxableAmount - discountForNonTaxable;
+
+//         if (!isVatExemptBool || isVatAll || isVatExempt === 'all') {
+//             vatAmount = (finalTaxableAmount * vatPercentage) / 100;
+//         } else {
+//             vatAmount = 0;
+//         }
+
+//         let totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount;
+//         let finalAmount = totalAmount;
+
+//         // Round off handling
+//         let roundOffForSales = await Settings.findOne({
+//             company: companyId,
+//             userId,
+//             fiscalYear: currentFiscalYear
+//         }).session(session);
+
+//         if (!roundOffForSales) {
+//             roundOffForSales = { roundOffSales: false };
+//         }
+
+//         let roundOffAmount = 0;
+//         if (roundOffForSales.roundOffSales) {
+//             finalAmount = Math.round(finalAmount.toFixed(2));
+//             roundOffAmount = finalAmount - totalAmount;
+//         } else if (manualRoundOffAmount && !roundOffForSales.roundOffSales) {
+//             roundOffAmount = parseFloat(manualRoundOffAmount);
+//             finalAmount = totalAmount + roundOffAmount;
+//         }
+
+//         // Create bill number
+//         const newBillNumber = await getNextBillNumber(companyId, fiscalYearId, 'sales', session);
+
+//         // Create new bill
+//         const newBill = new SalesBill({
+//             billNumber: newBillNumber,
+//             account: accountId,
+//             purchaseSalesType: 'Sales',
+//             items: [],
+//             isVatExempt: isVatExemptBool,
+//             isVatAll,
+//             vatPercentage: isVatExemptBool ? 0 : vatPercentage,
+//             subTotal,
+//             discountPercentage: discount,
+//             discountAmount: discountForTaxable + discountForNonTaxable,
+//             nonVatSales: finalNonTaxableAmount,
+//             taxableAmount: finalTaxableAmount,
+//             vatAmount,
+//             totalAmount: finalAmount,
+//             roundOffAmount: roundOffAmount,
+//             paymentMode,
+//             date: nepaliDate ? nepaliDate : new Date(billDate),
+//             transactionDate: transactionDateNepali ? transactionDateNepali : new Date(transactionDateRoman),
+//             company: companyId,
+//             user: userId,
+//             fiscalYear: currentFiscalYear
+//         });
+
+//         // Get previous balance
+//         let previousBalance = 0;
+//         const accountTransaction = await Transaction.findOne({ account: accountId }).sort({ transactionDate: -1 }).session(session);
+//         if (accountTransaction) {
+//             previousBalance = accountTransaction.balance;
+//         }
+
+//         // Group items by (product, batchNumber)
+//         const groupedItems = {};
+//         for (const item of items) {
+//             const key = `${item.item}-${item.batchNumber || 'N/A'}`;
+//             if (!groupedItems[key]) {
+//                 groupedItems[key] = { ...item, quantity: 0 };
+//             }
+//             groupedItems[key].quantity += Number(item.quantity);
+//         }
+
+//         // Stock reduction function
+//         async function reduceStock(product, quantity) {
+//             product.stock -= quantity;
+//             let remainingQuantity = quantity;
+//             const batchesUsed = [];
+
+//             product.stockEntries.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+//             for (let i = 0; i < product.stockEntries.length && remainingQuantity > 0; i++) {
+//                 let entry = product.stockEntries[i];
+//                 const quantityUsed = Math.min(entry.quantity, remainingQuantity);
+//                 batchesUsed.push({
+//                     batchNumber: entry.batchNumber,
+//                     quantity: quantityUsed,
+//                     uniqueUuId: entry.uniqueUuId,
+//                 });
+
+//                 remainingQuantity -= quantityUsed;
+//                 entry.quantity -= quantityUsed;
+//             }
+
+//             product.stockEntries = product.stockEntries.filter(entry => entry.quantity > 0);
+//             await product.save({ session });
+
+//             if (remainingQuantity > 0) {
+//                 throw new Error(`Not enough stock for item: ${product.name}. Required: ${quantity}, Available: ${quantity - remainingQuantity}`);
+//             }
+
+//             return batchesUsed;
+//         }
+
+//         // Process stock reduction
+//         const billItems = [];
+//         const transactions = [];
+
+//         for (const item of items) {
+//             const product = await Item.findById(item.item).session(session);
+//             const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
+//             const itemDiscountPercentage = discount;
+//             const itemDiscountAmount = (itemTotal * discount) / 100;
+//             const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
+
+//             const batchesUsed = await reduceStock(product, item.quantity);
+
+//             const itemsForBill = batchesUsed.map(batch => ({
+//                 item: product._id,
+//                 quantity: batch.quantity,
+//                 price: item.price,
+//                 netPrice: netPrice,
+//                 puPrice: item.puPrice,
+//                 netPuPrice: item.netPuPrice,
+//                 discountPercentagePerItem: itemDiscountPercentage,
+//                 discountAmountPerItem: itemDiscountAmount,
+//                 unit: item.unit,
+//                 batchNumber: batch.batchNumber,
+//                 expiryDate: item.expiryDate,
+//                 vatStatus: product.vatStatus,
+//                 fiscalYear: fiscalYearId,
+//                 uniqueUuId: batch.uniqueUuId
+//             }));
+
+//             billItems.push(...itemsForBill);
+//         }
+
+//         // Create transactions for items
+//         for (let i = 0; i < items.length; i++) {
+//             const item = items[i];
+//             const product = await Item.findById(item.item).session(session);
+//             const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
+//             const itemDiscountPercentage = discount;
+//             const itemDiscountAmount = (itemTotal * discount) / 100;
+//             const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
+
+//             const transaction = new Transaction({
+//                 item: product,
+//                 unit: item.unit,
+//                 WSUnit: item.WSUnit,
+//                 price: item.price,
+//                 puPrice: item.puPrice,
+//                 netPuPrice: item.netPuPrice,
+//                 discountPercentagePerItem: itemDiscountPercentage,
+//                 discountAmountPerItem: itemDiscountAmount,
+//                 netPrice: netPrice,
+//                 quantity: item.quantity,
+//                 account: accountId,
+//                 billNumber: newBillNumber,
+//                 isType: 'Sale',
+//                 type: 'Sale',
+//                 billId: newBill._id,
+//                 purchaseSalesType: 'Sales',
+//                 debit: finalAmount,
+//                 credit: 0,
+//                 paymentMode: paymentMode,
+//                 balance: previousBalance - finalAmount,
+//                 date: nepaliDate ? nepaliDate : new Date(billDate),
+//                 company: companyId,
+//                 user: userId,
+//                 fiscalYear: currentFiscalYear
+//             });
+//             await transaction.save({ session });
+//             transactions.push(transaction);
+//         }
+
+//         // Flatten bill items
+//         const flattenedBillItems = billItems.flat();
+
+//         // Create sales account transaction
+//         const salesAmount = finalTaxableAmount + finalNonTaxableAmount;
+//         if (salesAmount > 0) {
+//             const salesAccount = await Account.findOne({ name: 'Sales', company: companyId }).session(session);
+//             if (salesAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({
+//                         success: false,
+//                         error: 'Party account not found.'
+//                     });
+//                 }
+//                 const salesTransaction = new Transaction({
+//                     account: salesAccount._id,
+//                     billNumber: newBillNumber,
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: 0,
+//                     credit: salesAmount,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + salesAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await salesTransaction.save({ session });
+//             }
+//         }
+
+//         // Create VAT transaction
+//         if (vatAmount > 0) {
+//             const vatAccount = await Account.findOne({ name: 'VAT', company: companyId }).session(session);
+//             if (vatAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({
+//                         success: false,
+//                         error: 'Party account not found.'
+//                     });
+//                 }
+//                 const vatTransaction = new Transaction({
+//                     account: vatAccount._id,
+//                     billNumber: newBillNumber,
+//                     isType: 'VAT',
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: 0,
+//                     credit: vatAmount,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + vatAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await vatTransaction.save({ session });
+//             }
+//         }
+
+//         // Create round-off transactions
+//         if (roundOffAmount > 0) {
+//             const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
+//             if (roundOffAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({
+//                         success: false,
+//                         error: 'Party account not found.'
+//                     });
+//                 }
+//                 const roundOffTransaction = new Transaction({
+//                     account: roundOffAccount._id,
+//                     billNumber: newBillNumber,
+//                     isType: 'RoundOff',
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: 0,
+//                     credit: roundOffAmount,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + roundOffAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await roundOffTransaction.save({ session });
+//             }
+//         }
+
+//         if (roundOffAmount < 0) {
+//             const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
+//             if (roundOffAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({
+//                         success: false,
+//                         error: 'Party account not found.'
+//                     });
+//                 }
+//                 const roundOffTransaction = new Transaction({
+//                     account: roundOffAccount._id,
+//                     billNumber: newBillNumber,
+//                     isType: 'RoundOff',
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: Math.abs(roundOffAmount),
+//                     credit: 0,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + roundOffAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await roundOffTransaction.save({ session });
+//             }
+//         }
+
+//         // Cash payment handling
+//         if (paymentMode === 'cash') {
+//             const cashAccount = await Account.findOne({ name: 'Cash in Hand', company: companyId }).session(session);
+//             if (cashAccount) {
+//                 const cashTransaction = new Transaction({
+//                     account: cashAccount._id,
+//                     billNumber: newBillNumber,
+//                     isType: 'Sale',
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: 'Sales',
+//                     debit: finalAmount,
+//                     credit: 0,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + finalAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await cashTransaction.save({ session });
+//             }
+//         }
+
+//         // Update bill with items
+//         newBill.items = flattenedBillItems;
+//         await newBill.save({ session });
+
+//         // Commit transaction
+//         await session.commitTransaction();
+//         session.endSession();
+
+//         // Prepare response
+//         const response = {
+//             success: true,
+//             message: 'Bill created successfully',
+//             bill: {
+//                 _id: newBill._id,
+//                 billNumber: newBill.billNumber,
+//                 account: newBill.account,
+//                 totalAmount: newBill.totalAmount,
+//                 date: newBill.date,
+//                 transactionDate: newBill.transactionDate,
+//                 items: newBill.items.map(item => ({
+//                     item: item.item,
+//                     quantity: item.quantity,
+//                     price: item.price,
+//                     batchNumber: item.batchNumber
+//                 })),
+//                 vatAmount: newBill.vatAmount,
+//                 discountAmount: newBill.discountAmount,
+//                 roundOffAmount: newBill.roundOffAmount,
+//                 paymentMode: newBill.paymentMode
+//             },
+//             printUrl: `/bills/${newBill._id}/direct-print`
+//         };
+
+//         if (req.query.print === 'true') {
+//             response.redirect = `/bills/${newBill._id}/direct-print`;
+//             return res.json(response);
+//         }
+
+//         return res.json(response);
+
+//     } catch (error) {
+//         await session.abortTransaction();
+//         session.endSession();
+//         console.error('Error while creating sales bill:', error);
+//         return res.status(500).json({
+//             success: false,
+//             error: 'An error occurred while processing the bill.',
+//             details: error.message
+//         });
+//     }
+// });
+
 router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, checkCreditLimit, async (req, res) => {
     if (req.tradeType !== 'retailer') {
         return res.status(403).json({
@@ -370,18 +899,25 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
     session.startTransaction();
 
     try {
+        // Destructure all required fields including calculated values from frontend
         const {
             accountId,
             items,
             vatPercentage,
-            transactionDateRoman,
             transactionDateNepali,
+            transactionDateRoman,
             billDate,
             nepaliDate,
             isVatExempt,
             discountPercentage,
+            discountAmount,
             paymentMode,
-            roundOffAmount: manualRoundOffAmount,
+            roundOffAmount,
+            subTotal,
+            taxableAmount,
+            nonTaxableAmount,
+            vatAmount,
+            totalAmount
         } = req.body;
 
         const companyId = req.session.currentCompany;
@@ -403,7 +939,7 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             session.endSession();
             return res.status(400).json({
                 success: false,
-                error: 'Invalid vat selection.'
+                error: 'Invalid VAT selection.'
             });
         }
         if (!paymentMode) {
@@ -417,17 +953,10 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
 
         const isVatExemptBool = isVatExempt === 'true' || isVatExempt === true;
         const isVatAll = isVatExempt === 'all';
-        const discount = parseFloat(discountPercentage) || 0;
 
-        let subTotal = 0;
-        let vatAmount = 0;
-        let totalTaxableAmount = 0;
-        let totalNonTaxableAmount = 0;
-        let hasVatableItems = false;
-        let hasNonVatableItems = false;
-
-        const accounts = await Account.findOne({ _id: accountId, company: companyId }).session(session);
-        if (!accounts) {
+        // Validate account exists
+        const account = await Account.findOne({ _id: accountId, company: companyId }).session(session);
+        if (!account) {
             await session.abortTransaction();
             session.endSession();
             return res.status(400).json({
@@ -436,7 +965,31 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             });
         }
 
-        // Validate items and calculate amounts
+        // Validate items
+        if (!items || !Array.isArray(items) || items.length === 0) {
+            await session.abortTransaction();
+            session.endSession();
+            return res.status(400).json({
+                success: false,
+                error: 'At least one item is required.'
+            });
+        }
+
+        // Validate calculated amounts are numbers
+        if (isNaN(parseFloat(subTotal)) || isNaN(parseFloat(taxableAmount)) ||
+            isNaN(parseFloat(nonTaxableAmount)) || isNaN(parseFloat(totalAmount))) {
+            await session.abortTransaction();
+            session.endSession();
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid calculated amounts'
+            });
+        }
+
+        // Validate stock availability for each item
+        let hasVatableItems = false;
+        let hasNonVatableItems = false;
+
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
             const product = await Item.findById(item.item).session(session);
@@ -450,15 +1003,11 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
                 });
             }
 
-            const itemTotal = parseFloat(item.price) * parseFloat(item.quantity, 10);
-            subTotal += itemTotal;
-
+            // Track VAT status for validation
             if (product.vatStatus === 'vatable') {
                 hasVatableItems = true;
-                totalTaxableAmount += itemTotal;
             } else {
                 hasNonVatableItems = true;
-                totalNonTaxableAmount += itemTotal;
             }
 
             const availableStock = product.stockEntries.reduce((acc, entry) => acc + entry.quantity, 0);
@@ -493,62 +1042,26 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             }
         }
 
-        // Calculate amounts
-        const discountForTaxable = (totalTaxableAmount * discount) / 100;
-        const discountForNonTaxable = (totalNonTaxableAmount * discount) / 100;
+        // Get next bill number
+        const billNumber = await getNextBillNumber(companyId, fiscalYearId, 'sales', session);
 
-        const finalTaxableAmount = totalTaxableAmount - discountForTaxable;
-        const finalNonTaxableAmount = totalNonTaxableAmount - discountForNonTaxable;
-
-        if (!isVatExemptBool || isVatAll || isVatExempt === 'all') {
-            vatAmount = (finalTaxableAmount * vatPercentage) / 100;
-        } else {
-            vatAmount = 0;
-        }
-
-        let totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount;
-        let finalAmount = totalAmount;
-
-        // Round off handling
-        let roundOffForSales = await Settings.findOne({
-            company: companyId,
-            userId,
-            fiscalYear: currentFiscalYear
-        }).session(session);
-
-        if (!roundOffForSales) {
-            roundOffForSales = { roundOffSales: false };
-        }
-
-        let roundOffAmount = 0;
-        if (roundOffForSales.roundOffSales) {
-            finalAmount = Math.round(finalAmount.toFixed(2));
-            roundOffAmount = finalAmount - totalAmount;
-        } else if (manualRoundOffAmount && !roundOffForSales.roundOffSales) {
-            roundOffAmount = parseFloat(manualRoundOffAmount);
-            finalAmount = totalAmount + roundOffAmount;
-        }
-
-        // Create bill number
-        const newBillNumber = await getNextBillNumber(companyId, fiscalYearId, 'sales', session);
-
-        // Create new bill
+        // Create new sales bill with frontend-calculated values
         const newBill = new SalesBill({
-            billNumber: newBillNumber,
+            billNumber: billNumber,
             account: accountId,
             purchaseSalesType: 'Sales',
             items: [],
             isVatExempt: isVatExemptBool,
             isVatAll,
             vatPercentage: isVatExemptBool ? 0 : vatPercentage,
-            subTotal,
-            discountPercentage: discount,
-            discountAmount: discountForTaxable + discountForNonTaxable,
-            nonVatSales: finalNonTaxableAmount,
-            taxableAmount: finalTaxableAmount,
-            vatAmount,
-            totalAmount: finalAmount,
-            roundOffAmount: roundOffAmount,
+            subTotal: parseFloat(subTotal),
+            discountPercentage: parseFloat(discountPercentage) || 0,
+            discountAmount: parseFloat(discountAmount) || 0,
+            nonVatSales: parseFloat(nonTaxableAmount),
+            taxableAmount: parseFloat(taxableAmount),
+            vatAmount: parseFloat(vatAmount) || 0,
+            totalAmount: parseFloat(totalAmount),
+            roundOffAmount: parseFloat(roundOffAmount) || 0,
             paymentMode,
             date: nepaliDate ? nepaliDate : new Date(billDate),
             transactionDate: transactionDateNepali ? transactionDateNepali : new Date(transactionDateRoman),
@@ -557,21 +1070,13 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             fiscalYear: currentFiscalYear
         });
 
-        // Get previous balance
+        // Get previous balance for transactions
         let previousBalance = 0;
-        const accountTransaction = await Transaction.findOne({ account: accountId }).sort({ transactionDate: -1 }).session(session);
-        if (accountTransaction) {
-            previousBalance = accountTransaction.balance;
-        }
-
-        // Group items by (product, batchNumber)
-        const groupedItems = {};
-        for (const item of items) {
-            const key = `${item.item}-${item.batchNumber || 'N/A'}`;
-            if (!groupedItems[key]) {
-                groupedItems[key] = { ...item, quantity: 0 };
-            }
-            groupedItems[key].quantity += Number(item.quantity);
+        const lastTransaction = await Transaction.findOne({ account: accountId })
+            .sort({ transactionDate: -1 })
+            .session(session);
+        if (lastTransaction) {
+            previousBalance = lastTransaction.balance;
         }
 
         // Stock reduction function
@@ -605,28 +1110,25 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             return batchesUsed;
         }
 
-        // Process stock reduction
+        // Process items and reduce stock
         const billItems = [];
         const transactions = [];
 
         for (const item of items) {
             const product = await Item.findById(item.item).session(session);
-            const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
-            const itemDiscountPercentage = discount;
-            const itemDiscountAmount = (itemTotal * discount) / 100;
-            const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
 
+            // Reduce stock
             const batchesUsed = await reduceStock(product, item.quantity);
 
             const itemsForBill = batchesUsed.map(batch => ({
                 item: product._id,
                 quantity: batch.quantity,
                 price: item.price,
-                netPrice: netPrice,
+                netPrice: item.price - (item.price * (discountPercentage || 0) / 100),
                 puPrice: item.puPrice,
                 netPuPrice: item.netPuPrice,
-                discountPercentagePerItem: itemDiscountPercentage,
-                discountAmountPerItem: itemDiscountAmount,
+                discountPercentagePerItem: discountPercentage || 0,
+                discountAmountPerItem: (item.price * item.quantity * (discountPercentage || 0)) / 100,
                 unit: item.unit,
                 batchNumber: batch.batchNumber,
                 expiryDate: item.expiryDate,
@@ -636,17 +1138,8 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             }));
 
             billItems.push(...itemsForBill);
-        }
 
-        // Create transactions for items
-        for (let i = 0; i < items.length; i++) {
-            const item = items[i];
-            const product = await Item.findById(item.item).session(session);
-            const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
-            const itemDiscountPercentage = discount;
-            const itemDiscountAmount = (itemTotal * discount) / 100;
-            const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
-
+            // Create item transaction
             const transaction = new Transaction({
                 item: product,
                 unit: item.unit,
@@ -654,20 +1147,20 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
                 price: item.price,
                 puPrice: item.puPrice,
                 netPuPrice: item.netPuPrice,
-                discountPercentagePerItem: itemDiscountPercentage,
-                discountAmountPerItem: itemDiscountAmount,
-                netPrice: netPrice,
+                discountPercentagePerItem: discountPercentage || 0,
+                discountAmountPerItem: (item.price * item.quantity * (discountPercentage || 0)) / 100,
+                netPrice: item.price - (item.price * (discountPercentage || 0) / 100),
                 quantity: item.quantity,
                 account: accountId,
-                billNumber: newBillNumber,
+                billNumber: billNumber,
                 isType: 'Sale',
                 type: 'Sale',
                 billId: newBill._id,
                 purchaseSalesType: 'Sales',
-                debit: finalAmount,
+                debit: totalAmount,
                 credit: 0,
                 paymentMode: paymentMode,
-                balance: previousBalance - finalAmount,
+                balance: previousBalance - totalAmount,
                 date: nepaliDate ? nepaliDate : new Date(billDate),
                 company: companyId,
                 user: userId,
@@ -677,66 +1170,45 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             transactions.push(transaction);
         }
 
-        // Flatten bill items
-        const flattenedBillItems = billItems.flat();
+        // Update bill with items
+        newBill.items = billItems.flat();
 
         // Create sales account transaction
-        const salesAmount = finalTaxableAmount + finalNonTaxableAmount;
-        if (salesAmount > 0) {
-            const salesAccount = await Account.findOne({ name: 'Sales', company: companyId }).session(session);
-            if (salesAccount) {
-                const partyAccount = await Account.findById(accountId).session(session);
-                if (!partyAccount) {
-                    await session.abortTransaction();
-                    session.endSession();
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Party account not found.'
-                    });
-                }
-                const salesTransaction = new Transaction({
-                    account: salesAccount._id,
-                    billNumber: newBillNumber,
-                    type: 'Sale',
-                    billId: newBill._id,
-                    purchaseSalesType: partyAccount.name,
-                    debit: 0,
-                    credit: salesAmount,
-                    paymentMode: paymentMode,
-                    balance: previousBalance + salesAmount,
-                    date: nepaliDate ? nepaliDate : new Date(billDate),
-                    company: companyId,
-                    user: userId,
-                    fiscalYear: currentFiscalYear
-                });
-                await salesTransaction.save({ session });
-            }
+        const salesAccount = await Account.findOne({ name: 'Sales', company: companyId }).session(session);
+        if (salesAccount) {
+            const salesTransaction = new Transaction({
+                account: salesAccount._id,
+                billNumber: billNumber,
+                type: 'Sale',
+                billId: newBill._id,
+                purchaseSalesType: account.name,
+                debit: 0,
+                credit: parseFloat(taxableAmount) + parseFloat(nonTaxableAmount),
+                paymentMode: paymentMode,
+                balance: previousBalance + (parseFloat(taxableAmount) + parseFloat(nonTaxableAmount)),
+                date: nepaliDate ? nepaliDate : new Date(billDate),
+                company: companyId,
+                user: userId,
+                fiscalYear: currentFiscalYear
+            });
+            await salesTransaction.save({ session });
         }
 
-        // Create VAT transaction
+        // Create VAT transaction if applicable
         if (vatAmount > 0) {
             const vatAccount = await Account.findOne({ name: 'VAT', company: companyId }).session(session);
             if (vatAccount) {
-                const partyAccount = await Account.findById(accountId).session(session);
-                if (!partyAccount) {
-                    await session.abortTransaction();
-                    session.endSession();
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Party account not found.'
-                    });
-                }
                 const vatTransaction = new Transaction({
                     account: vatAccount._id,
-                    billNumber: newBillNumber,
+                    billNumber: billNumber,
                     isType: 'VAT',
                     type: 'Sale',
                     billId: newBill._id,
-                    purchaseSalesType: partyAccount.name,
+                    purchaseSalesType: account.name,
                     debit: 0,
-                    credit: vatAmount,
+                    credit: parseFloat(vatAmount),
                     paymentMode: paymentMode,
-                    balance: previousBalance + vatAmount,
+                    balance: previousBalance + parseFloat(vatAmount),
                     date: nepaliDate ? nepaliDate : new Date(billDate),
                     company: companyId,
                     user: userId,
@@ -746,62 +1218,21 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             }
         }
 
-        // Create round-off transactions
-        if (roundOffAmount > 0) {
+        // Create round-off transaction if applicable
+        if (roundOffAmount !== 0) {
             const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
             if (roundOffAccount) {
-                const partyAccount = await Account.findById(accountId).session(session);
-                if (!partyAccount) {
-                    await session.abortTransaction();
-                    session.endSession();
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Party account not found.'
-                    });
-                }
                 const roundOffTransaction = new Transaction({
                     account: roundOffAccount._id,
-                    billNumber: newBillNumber,
+                    billNumber: billNumber,
                     isType: 'RoundOff',
                     type: 'Sale',
                     billId: newBill._id,
-                    purchaseSalesType: partyAccount.name,
-                    debit: 0,
-                    credit: roundOffAmount,
+                    purchaseSalesType: account.name,
+                    debit: roundOffAmount > 0 ? 0 : Math.abs(roundOffAmount),
+                    credit: roundOffAmount > 0 ? roundOffAmount : 0,
                     paymentMode: paymentMode,
-                    balance: previousBalance + roundOffAmount,
-                    date: nepaliDate ? nepaliDate : new Date(billDate),
-                    company: companyId,
-                    user: userId,
-                    fiscalYear: currentFiscalYear
-                });
-                await roundOffTransaction.save({ session });
-            }
-        }
-
-        if (roundOffAmount < 0) {
-            const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
-            if (roundOffAccount) {
-                const partyAccount = await Account.findById(accountId).session(session);
-                if (!partyAccount) {
-                    await session.abortTransaction();
-                    session.endSession();
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Party account not found.'
-                    });
-                }
-                const roundOffTransaction = new Transaction({
-                    account: roundOffAccount._id,
-                    billNumber: newBillNumber,
-                    isType: 'RoundOff',
-                    type: 'Sale',
-                    billId: newBill._id,
-                    purchaseSalesType: partyAccount.name,
-                    debit: Math.abs(roundOffAmount),
-                    credit: 0,
-                    paymentMode: paymentMode,
-                    balance: previousBalance + roundOffAmount,
+                    balance: previousBalance + parseFloat(roundOffAmount),
                     date: nepaliDate ? nepaliDate : new Date(billDate),
                     company: companyId,
                     user: userId,
@@ -817,15 +1248,15 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             if (cashAccount) {
                 const cashTransaction = new Transaction({
                     account: cashAccount._id,
-                    billNumber: newBillNumber,
+                    billNumber: billNumber,
                     isType: 'Sale',
                     type: 'Sale',
                     billId: newBill._id,
                     purchaseSalesType: 'Sales',
-                    debit: finalAmount,
+                    debit: parseFloat(totalAmount),
                     credit: 0,
                     paymentMode: paymentMode,
-                    balance: previousBalance + finalAmount,
+                    balance: previousBalance + parseFloat(totalAmount),
                     date: nepaliDate ? nepaliDate : new Date(billDate),
                     company: companyId,
                     user: userId,
@@ -835,54 +1266,55 @@ router.post('/credit-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelec
             }
         }
 
-        // Update bill with items
-        newBill.items = flattenedBillItems;
+        // Save the bill
         await newBill.save({ session });
 
         // Commit transaction
         await session.commitTransaction();
         session.endSession();
 
-        // Prepare response
+        // Return response
         const response = {
             success: true,
-            message: 'Bill created successfully',
-            bill: {
-                _id: newBill._id,
-                billNumber: newBill.billNumber,
-                account: newBill.account,
-                totalAmount: newBill.totalAmount,
-                date: newBill.date,
-                transactionDate: newBill.transactionDate,
-                items: newBill.items.map(item => ({
-                    item: item.item,
-                    quantity: item.quantity,
-                    price: item.price,
-                    batchNumber: item.batchNumber
-                })),
-                vatAmount: newBill.vatAmount,
-                discountAmount: newBill.discountAmount,
-                roundOffAmount: newBill.roundOffAmount,
-                paymentMode: newBill.paymentMode
-            },
-            printUrl: `/bills/${newBill._id}/direct-print`
+            message: 'Sales bill saved successfully!',
+            data: {
+                bill: {
+                    _id: newBill._id,
+                    billNumber: newBill.billNumber,
+                    account: newBill.account,
+                    totalAmount: newBill.totalAmount,
+                    date: newBill.date,
+                    transactionDate: newBill.transactionDate,
+                    items: newBill.items.map(item => ({
+                        item: item.item,
+                        quantity: item.quantity,
+                        price: item.price,
+                        batchNumber: item.batchNumber
+                    })),
+                    vatAmount: newBill.vatAmount,
+                    discountAmount: newBill.discountAmount,
+                    roundOffAmount: newBill.roundOffAmount,
+                    paymentMode: newBill.paymentMode
+                }
+            }
         };
 
         if (req.query.print === 'true') {
-            response.redirect = `/bills/${newBill._id}/direct-print`;
-            return res.json(response);
+            response.redirectUrl = `/bills/${newBill._id}/direct-print`;
+        } else {
+            response.redirectUrl = '/bills';
         }
 
-        return res.json(response);
+        return res.status(200).json(response);
 
     } catch (error) {
         await session.abortTransaction();
         session.endSession();
-        console.error('Error while creating sales bill:', error);
+        console.error('Error creating sales bill:', error);
         return res.status(500).json({
             success: false,
-            error: 'An error occurred while processing the bill.',
-            details: error.message
+            message: 'Error creating sales bill',
+            error: error.message
         });
     }
 });
@@ -1102,6 +1534,484 @@ router.get('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanyS
     }
 });
 
+// router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, checkCreditLimit, async (req, res) => {
+//     if (req.tradeType !== 'retailer') {
+//         return res.status(403).json({ error: 'Access denied for this trade type' });
+//     }
+
+//     const session = await mongoose.startSession();
+//     session.startTransaction();
+//     try {
+//         const {
+//             accountId,
+//             items,
+//             vatPercentage,
+//             transactionDateRoman,
+//             transactionDateNepali,
+//             billDate,
+//             nepaliDate,
+//             isVatExempt,
+//             discountPercentage,
+//             paymentMode,
+//             roundOffAmount: manualRoundOffAmount,
+//         } = req.body;
+//         const companyId = req.session.currentCompany;
+//         const currentFiscalYear = req.session.currentFiscalYear.id;
+//         const fiscalYearId = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
+//         const userId = req.user._id;
+
+//         // Validation checks
+//         if (!companyId) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({ error: 'Company ID is required.' });
+//         }
+//         if (!isVatExempt) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({ error: 'Invalid VAT selection.' });
+//         }
+//         if (!paymentMode) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({ error: 'Invalid payment mode.' });
+//         }
+
+//         const isVatExemptBool = isVatExempt === 'true' || isVatExempt === true;
+//         const isVatAll = isVatExempt === 'all';
+//         const discount = parseFloat(discountPercentage) || 0;
+
+//         let subTotal = 0;
+//         let vatAmount = 0;
+//         let totalTaxableAmount = 0;
+//         let totalNonTaxableAmount = 0;
+//         let hasVatableItems = false;
+//         let hasNonVatableItems = false;
+
+//         // Validate account
+//         const accounts = await Account.findOne({ _id: accountId, company: companyId }).session(session);
+//         if (!accounts) {
+//             await session.abortTransaction();
+//             session.endSession();
+//             return res.status(400).json({ error: 'Invalid account for this company' });
+//         }
+
+//         // Validate items
+//         for (let i = 0; i < items.length; i++) {
+//             const item = items[i];
+//             const product = await Item.findById(item.item).session(session);
+
+//             if (!product) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(404).json({ error: `Item with id ${item.item} not found` });
+//             }
+
+//             const itemTotal = parseFloat(item.price) * parseFloat(item.quantity, 10);
+//             subTotal += itemTotal;
+
+//             if (product.vatStatus === 'vatable') {
+//                 hasVatableItems = true;
+//                 totalTaxableAmount += itemTotal;
+//             } else {
+//                 hasNonVatableItems = true;
+//                 totalNonTaxableAmount += itemTotal;
+//             }
+
+//             // Validate batch entry
+//             const batchEntry = product.stockEntries.find(entry => entry.batchNumber === item.batchNumber && entry.uniqueUuId === item.uniqueUuId);
+//             if (!batchEntry) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(400).json({ error: `Batch number ${item.batchNumber} not found for item: ${product.name}` });
+//             }
+
+//             // Check stock quantity
+//             if (batchEntry.quantity < item.quantity) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(400).json({
+//                     error: `Not enough stock for item: ${product.name}`,
+//                     details: {
+//                         available: batchEntry.quantity,
+//                         required: item.quantity
+//                     }
+//                 });
+//             }
+//         }
+
+//         // VAT validation
+//         if (isVatExempt !== 'all') {
+//             if (isVatExemptBool && hasVatableItems) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(400).json({ error: 'Cannot save VAT exempt bill with vatable items' });
+//             }
+
+//             if (!isVatExemptBool && hasNonVatableItems) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(400).json({ error: 'Cannot save bill with non-vatable items when VAT is applied' });
+//             }
+//         }
+
+//         const billNumber = await getNextBillNumber(companyId, fiscalYearId, 'sales', session);
+
+//         // Calculate amounts
+//         const discountForTaxable = (totalTaxableAmount * discount) / 100;
+//         const discountForNonTaxable = (totalNonTaxableAmount * discount) / 100;
+
+//         const finalTaxableAmount = totalTaxableAmount - discountForTaxable;
+//         const finalNonTaxableAmount = totalNonTaxableAmount - discountForNonTaxable;
+
+//         if (!isVatExemptBool || isVatAll || isVatExempt === 'all') {
+//             vatAmount = (finalTaxableAmount * vatPercentage) / 100;
+//         } else {
+//             vatAmount = 0;
+//         }
+
+//         let totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount;
+//         let finalAmount = totalAmount;
+
+//         // Handle round off
+//         let roundOffForSales = await Settings.findOne({
+//             company: companyId, userId, fiscalYear: currentFiscalYear
+//         }).session(session);
+
+//         if (!roundOffForSales) {
+//             roundOffForSales = { roundOffSales: false };
+//         }
+
+//         let roundOffAmount = 0;
+//         if (roundOffForSales.roundOffSales) {
+//             finalAmount = Math.round(finalAmount.toFixed(2));
+//             roundOffAmount = finalAmount - totalAmount;
+//         } else if (manualRoundOffAmount && !roundOffForSales.roundOffSales) {
+//             roundOffAmount = parseFloat(manualRoundOffAmount);
+//             finalAmount = totalAmount + roundOffAmount;
+//         }
+
+//         // Create new bill
+//         const newBill = new SalesBill({
+//             billNumber: billNumber,
+//             account: accountId,
+//             purchaseSalesType: 'Sales',
+//             items: [],
+//             isVatExempt: isVatExemptBool,
+//             isVatAll,
+//             vatPercentage: isVatExemptBool ? 0 : vatPercentage,
+//             subTotal,
+//             discountPercentage: discount,
+//             discountAmount: discountForTaxable + discountForNonTaxable,
+//             nonVatSales: finalNonTaxableAmount,
+//             taxableAmount: finalTaxableAmount,
+//             vatAmount,
+//             totalAmount: finalAmount,
+//             roundOffAmount: roundOffAmount,
+//             paymentMode,
+//             date: nepaliDate ? nepaliDate : new Date(billDate),
+//             transactionDate: transactionDateNepali ? transactionDateNepali : new Date(transactionDateRoman),
+//             company: companyId,
+//             user: userId,
+//             fiscalYear: currentFiscalYear
+//         });
+
+//         // Stock reduction function
+//         async function reduceStockBatchWise(product, batchNumber, quantity, uniqueUuId) {
+//             let remainingQuantity = quantity;
+//             const batchEntries = product.stockEntries.filter(entry =>
+//                 entry.batchNumber === batchNumber &&
+//                 entry.uniqueUuId === uniqueUuId
+//             );
+
+//             if (batchEntries.length === 0) {
+//                 throw new Error(`Batch number ${batchNumber} with ID ${uniqueUuId} not found for product: ${product.name}`);
+//             }
+
+//             const selectedBatchEntry = batchEntries[0];
+//             if (selectedBatchEntry.quantity <= remainingQuantity) {
+//                 remainingQuantity -= selectedBatchEntry.quantity;
+//                 selectedBatchEntry.quantity = 0;
+//                 product.stockEntries = product.stockEntries.filter(entry =>
+//                     !(entry.batchNumber === batchNumber &&
+//                         entry.uniqueUuId === uniqueUuId &&
+//                         entry.quantity === 0)
+//                 );
+//             } else {
+//                 selectedBatchEntry.quantity -= remainingQuantity;
+//                 remainingQuantity = 0;
+//             }
+
+//             if (remainingQuantity > 0) {
+//                 throw new Error(`Not enough stock in the selected stock entry for batch number ${batchNumber} of product: ${product.name}`);
+//             }
+
+//             product.stock = product.stockEntries.reduce((sum, entry) => sum + entry.quantity, 0);
+//             await product.save({ session });
+//         }
+
+//         // Process items
+//         const billItems = [];
+//         for (let i = 0; i < items.length; i++) {
+//             const item = items[i];
+//             const product = await Item.findById(item.item).session(session);
+
+//             if (!product) {
+//                 await session.abortTransaction();
+//                 session.endSession();
+//                 return res.status(404).json({ error: `Item with id ${item.item} not found` });
+//             }
+
+//             const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
+//             const itemDiscountPercentage = discount;
+//             const itemDiscountAmount = (itemTotal * discount) / 100;
+//             const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
+
+//             await reduceStockBatchWise(product, item.batchNumber, item.quantity, item.uniqueUuId);
+//             product.stock -= item.quantity;
+//             await product.save({ session });
+
+//             billItems.push({
+//                 item: product._id,
+//                 quantity: item.quantity,
+//                 price: item.price,
+//                 netPrice: netPrice,
+//                 puPrice: item.puPrice,
+//                 netPuPrice: item.netPuPrice,
+//                 discountPercentagePerItem: itemDiscountPercentage,
+//                 discountAmountPerItem: itemDiscountAmount,
+//                 unit: item.unit,
+//                 batchNumber: item.batchNumber,
+//                 expiryDate: item.expiryDate,
+//                 vatStatus: product.vatStatus,
+//                 fiscalYear: fiscalYearId,
+//                 uniqueUuId: item.uniqueUuId,
+//             });
+//         }
+
+//         // Create transactions
+//         let previousBalance = 0;
+//         const accountTransaction = await Transaction.findOne({ account: accountId }).sort({ transactionDate: -1 }).session(session);
+//         if (accountTransaction) {
+//             previousBalance = accountTransaction.balance;
+//         }
+
+//         const correctTotalAmount = newBill.totalAmount;
+
+//         for (let i = 0; i < items.length; i++) {
+//             const item = items[i];
+//             const product = await Item.findById(item.item).session(session);
+//             if (!product) continue;
+//             const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
+//             const itemDiscountPercentage = discount;
+//             const itemDiscountAmount = (itemTotal * discount) / 100;
+//             const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
+
+//             const transaction = new Transaction({
+//                 item: product,
+//                 account: accountId,
+//                 billNumber: billNumber,
+//                 quantity: item.quantity,
+//                 price: item.price,
+//                 puPrice: item.puPrice,
+//                 netPuPrice: item.netPuPrice,
+//                 discountPercentagePerItem: itemDiscountPercentage,
+//                 discountAmountPerItem: itemDiscountAmount,
+//                 netPrice: netPrice,
+//                 unit: items[0].unit,
+//                 isType: 'Sale',
+//                 type: 'Sale',
+//                 billId: newBill._id,
+//                 purchaseSalesType: 'Sales',
+//                 debit: correctTotalAmount,
+//                 credit: 0,
+//                 paymentMode: paymentMode,
+//                 balance: previousBalance - correctTotalAmount,
+//                 date: nepaliDate ? nepaliDate : new Date(billDate),
+//                 company: companyId,
+//                 user: userId,
+//                 fiscalYear: currentFiscalYear
+//             });
+
+//             await transaction.save({ session });
+//         }
+
+//         // Sales account transaction
+//         const salesAmount = finalTaxableAmount + finalNonTaxableAmount;
+//         if (salesAmount > 0) {
+//             const salesAccount = await Account.findOne({ name: 'Sales', company: companyId }).session(session);
+//             if (salesAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({ error: 'Party account not found.' });
+//                 }
+//                 const salesTransaction = new Transaction({
+//                     account: salesAccount._id,
+//                     billNumber: billNumber,
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: 0,
+//                     credit: salesAmount,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + salesAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await salesTransaction.save({ session });
+//             }
+//         }
+
+//         // VAT transaction
+//         if (vatAmount > 0) {
+//             const vatAccount = await Account.findOne({ name: 'VAT', company: companyId }).session(session);
+//             if (vatAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({ error: 'Party account not found.' });
+//                 }
+//                 const vatTransaction = new Transaction({
+//                     account: vatAccount._id,
+//                     billNumber: billNumber,
+//                     isType: 'VAT',
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: 0,
+//                     credit: vatAmount,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + vatAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await vatTransaction.save({ session });
+//             }
+//         }
+
+//         // Round-off transactions
+//         if (roundOffAmount > 0) {
+//             const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
+//             if (roundOffAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({ error: 'Party account not found.' });
+//                 }
+//                 const roundOffTransaction = new Transaction({
+//                     account: roundOffAccount._id,
+//                     billNumber: billNumber,
+//                     isType: 'RoundOff',
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: 0,
+//                     credit: roundOffAmount,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + roundOffAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await roundOffTransaction.save({ session });
+//             }
+//         }
+
+//         if (roundOffAmount < 0) {
+//             const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
+//             if (roundOffAccount) {
+//                 const partyAccount = await Account.findById(accountId).session(session);
+//                 if (!partyAccount) {
+//                     await session.abortTransaction();
+//                     session.endSession();
+//                     return res.status(400).json({ error: 'Party account not found.' });
+//                 }
+//                 const roundOffTransaction = new Transaction({
+//                     account: roundOffAccount._id,
+//                     billNumber: billNumber,
+//                     isType: 'RoundOff',
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: partyAccount.name,
+//                     debit: Math.abs(roundOffAmount),
+//                     credit: 0,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + roundOffAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await roundOffTransaction.save({ session });
+//             }
+//         }
+
+//         // Cash payment transaction
+//         if (paymentMode === 'cash') {
+//             const cashAccount = await Account.findOne({ name: 'Cash in Hand', company: companyId }).session(session);
+//             if (cashAccount) {
+//                 const cashTransaction = new Transaction({
+//                     account: cashAccount._id,
+//                     billNumber: billNumber,
+//                     type: 'Sale',
+//                     billId: newBill._id,
+//                     purchaseSalesType: 'Sales',
+//                     debit: finalAmount,
+//                     credit: 0,
+//                     paymentMode: paymentMode,
+//                     balance: previousBalance + finalAmount,
+//                     date: nepaliDate ? nepaliDate : new Date(billDate),
+//                     company: companyId,
+//                     user: userId,
+//                     fiscalYear: currentFiscalYear
+//                 });
+//                 await cashTransaction.save({ session });
+//             }
+//         }
+
+//         // Update bill with items
+//         newBill.items = billItems;
+//         await newBill.save({ session });
+
+//         // Commit transaction
+//         await session.commitTransaction();
+//         session.endSession();
+
+//         // Return success response
+//         return res.status(201).json({
+//             success: true,
+//             message: 'Bill created successfully',
+//             bill: {
+//                 _id: newBill._id,
+//                 billNumber: newBill.billNumber,
+//                 account: newBill.account,
+//                 totalAmount: newBill.totalAmount,
+//                 date: newBill.date,
+//                 transactionDate: newBill.transactionDate
+//             },
+//             printUrl: req.query.print === 'true' ? `/bills/${newBill._id}/direct-print/credit-open` : null
+//         });
+
+//     } catch (error) {
+//         console.error("Error creating bill:", error);
+//         await session.abortTransaction();
+//         session.endSession();
+//         return res.status(500).json({
+//             error: 'Error creating bill',
+//             details: error.message
+//         });
+//     }
+// });
+
 router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySelected, ensureTradeType, ensureFiscalYear, checkFiscalYearDateRange, checkDemoPeriod, checkCreditLimit, async (req, res) => {
     if (req.tradeType !== 'retailer') {
         return res.status(403).json({ error: 'Access denied for this trade type' });
@@ -1110,19 +2020,27 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
     const session = await mongoose.startSession();
     session.startTransaction();
     try {
+        // Destructure all required fields including calculated values from frontend
         const {
             accountId,
             items,
             vatPercentage,
-            transactionDateRoman,
             transactionDateNepali,
+            transactionDateRoman,
             billDate,
             nepaliDate,
             isVatExempt,
             discountPercentage,
+            discountAmount,
             paymentMode,
-            roundOffAmount: manualRoundOffAmount,
+            roundOffAmount,
+            subTotal,
+            taxableAmount,
+            nonTaxableAmount,
+            vatAmount,
+            totalAmount
         } = req.body;
+
         const companyId = req.session.currentCompany;
         const currentFiscalYear = req.session.currentFiscalYear.id;
         const fiscalYearId = req.session.currentFiscalYear ? req.session.currentFiscalYear.id : null;
@@ -1147,14 +2065,6 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
 
         const isVatExemptBool = isVatExempt === 'true' || isVatExempt === true;
         const isVatAll = isVatExempt === 'all';
-        const discount = parseFloat(discountPercentage) || 0;
-
-        let subTotal = 0;
-        let vatAmount = 0;
-        let totalTaxableAmount = 0;
-        let totalNonTaxableAmount = 0;
-        let hasVatableItems = false;
-        let hasNonVatableItems = false;
 
         // Validate account
         const accounts = await Account.findOne({ _id: accountId, company: companyId }).session(session);
@@ -1165,6 +2075,24 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
         }
 
         // Validate items
+        if (!items || !Array.isArray(items) || items.length === 0) {
+            await session.abortTransaction();
+            session.endSession();
+            return res.status(400).json({ error: 'At least one item is required.' });
+        }
+
+        // Validate calculated amounts are numbers
+        if (isNaN(parseFloat(subTotal)) || isNaN(parseFloat(taxableAmount)) ||
+            isNaN(parseFloat(nonTaxableAmount)) || isNaN(parseFloat(totalAmount))) {
+            await session.abortTransaction();
+            session.endSession();
+            return res.status(400).json({ error: 'Invalid calculated amounts' });
+        }
+
+        // Validate stock availability and track VAT status
+        let hasVatableItems = false;
+        let hasNonVatableItems = false;
+
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
             const product = await Item.findById(item.item).session(session);
@@ -1175,15 +2103,11 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
                 return res.status(404).json({ error: `Item with id ${item.item} not found` });
             }
 
-            const itemTotal = parseFloat(item.price) * parseFloat(item.quantity, 10);
-            subTotal += itemTotal;
-
+            // Track VAT status for validation
             if (product.vatStatus === 'vatable') {
                 hasVatableItems = true;
-                totalTaxableAmount += itemTotal;
             } else {
                 hasNonVatableItems = true;
-                totalNonTaxableAmount += itemTotal;
             }
 
             // Validate batch entry
@@ -1225,41 +2149,7 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
 
         const billNumber = await getNextBillNumber(companyId, fiscalYearId, 'sales', session);
 
-        // Calculate amounts
-        const discountForTaxable = (totalTaxableAmount * discount) / 100;
-        const discountForNonTaxable = (totalNonTaxableAmount * discount) / 100;
-
-        const finalTaxableAmount = totalTaxableAmount - discountForTaxable;
-        const finalNonTaxableAmount = totalNonTaxableAmount - discountForNonTaxable;
-
-        if (!isVatExemptBool || isVatAll || isVatExempt === 'all') {
-            vatAmount = (finalTaxableAmount * vatPercentage) / 100;
-        } else {
-            vatAmount = 0;
-        }
-
-        let totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount;
-        let finalAmount = totalAmount;
-
-        // Handle round off
-        let roundOffForSales = await Settings.findOne({
-            company: companyId, userId, fiscalYear: currentFiscalYear
-        }).session(session);
-
-        if (!roundOffForSales) {
-            roundOffForSales = { roundOffSales: false };
-        }
-
-        let roundOffAmount = 0;
-        if (roundOffForSales.roundOffSales) {
-            finalAmount = Math.round(finalAmount.toFixed(2));
-            roundOffAmount = finalAmount - totalAmount;
-        } else if (manualRoundOffAmount && !roundOffForSales.roundOffSales) {
-            roundOffAmount = parseFloat(manualRoundOffAmount);
-            finalAmount = totalAmount + roundOffAmount;
-        }
-
-        // Create new bill
+        // Create new bill with frontend-calculated values
         const newBill = new SalesBill({
             billNumber: billNumber,
             account: accountId,
@@ -1268,14 +2158,14 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
             isVatExempt: isVatExemptBool,
             isVatAll,
             vatPercentage: isVatExemptBool ? 0 : vatPercentage,
-            subTotal,
-            discountPercentage: discount,
-            discountAmount: discountForTaxable + discountForNonTaxable,
-            nonVatSales: finalNonTaxableAmount,
-            taxableAmount: finalTaxableAmount,
-            vatAmount,
-            totalAmount: finalAmount,
-            roundOffAmount: roundOffAmount,
+            subTotal: parseFloat(subTotal),
+            discountPercentage: parseFloat(discountPercentage) || 0,
+            discountAmount: parseFloat(discountAmount) || 0,
+            nonVatSales: parseFloat(nonTaxableAmount),
+            taxableAmount: parseFloat(taxableAmount),
+            vatAmount: parseFloat(vatAmount) || 0,
+            totalAmount: parseFloat(totalAmount),
+            roundOffAmount: parseFloat(roundOffAmount) || 0,
             paymentMode,
             date: nepaliDate ? nepaliDate : new Date(billDate),
             transactionDate: transactionDateNepali ? transactionDateNepali : new Date(transactionDateRoman),
@@ -1330,24 +2220,17 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
                 return res.status(404).json({ error: `Item with id ${item.item} not found` });
             }
 
-            const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
-            const itemDiscountPercentage = discount;
-            const itemDiscountAmount = (itemTotal * discount) / 100;
-            const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
-
             await reduceStockBatchWise(product, item.batchNumber, item.quantity, item.uniqueUuId);
-            product.stock -= item.quantity;
-            await product.save({ session });
 
             billItems.push({
                 item: product._id,
                 quantity: item.quantity,
                 price: item.price,
-                netPrice: netPrice,
+                netPrice: item.price - (item.price * (discountPercentage || 0) / 100),
                 puPrice: item.puPrice,
                 netPuPrice: item.netPuPrice,
-                discountPercentagePerItem: itemDiscountPercentage,
-                discountAmountPerItem: itemDiscountAmount,
+                discountPercentagePerItem: discountPercentage || 0,
+                discountAmountPerItem: (item.price * item.quantity * (discountPercentage || 0)) / 100,
                 unit: item.unit,
                 batchNumber: item.batchNumber,
                 expiryDate: item.expiryDate,
@@ -1364,16 +2247,10 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
             previousBalance = accountTransaction.balance;
         }
 
-        const correctTotalAmount = newBill.totalAmount;
-
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
             const product = await Item.findById(item.item).session(session);
             if (!product) continue;
-            const itemTotal = parseFloat(item.price) * parseFloat(item.quantity);
-            const itemDiscountPercentage = discount;
-            const itemDiscountAmount = (itemTotal * discount) / 100;
-            const netPrice = parseFloat(item.price) - (parseFloat(item.price) * discount / 100);
 
             const transaction = new Transaction({
                 item: product,
@@ -1383,18 +2260,18 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
                 price: item.price,
                 puPrice: item.puPrice,
                 netPuPrice: item.netPuPrice,
-                discountPercentagePerItem: itemDiscountPercentage,
-                discountAmountPerItem: itemDiscountAmount,
-                netPrice: netPrice,
+                discountPercentagePerItem: discountPercentage || 0,
+                discountAmountPerItem: (item.price * item.quantity * (discountPercentage || 0)) / 100,
+                netPrice: item.price - (item.price * (discountPercentage || 0) / 100),
                 unit: items[0].unit,
                 isType: 'Sale',
                 type: 'Sale',
                 billId: newBill._id,
                 purchaseSalesType: 'Sales',
-                debit: correctTotalAmount,
+                debit: parseFloat(totalAmount),
                 credit: 0,
                 paymentMode: paymentMode,
-                balance: previousBalance - correctTotalAmount,
+                balance: previousBalance - parseFloat(totalAmount),
                 date: nepaliDate ? nepaliDate : new Date(billDate),
                 company: companyId,
                 user: userId,
@@ -1405,7 +2282,7 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
         }
 
         // Sales account transaction
-        const salesAmount = finalTaxableAmount + finalNonTaxableAmount;
+        const salesAmount = parseFloat(taxableAmount) + parseFloat(nonTaxableAmount);
         if (salesAmount > 0) {
             const salesAccount = await Account.findOne({ name: 'Sales', company: companyId }).session(session);
             if (salesAccount) {
@@ -1435,7 +2312,7 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
         }
 
         // VAT transaction
-        if (vatAmount > 0) {
+        if (parseFloat(vatAmount) > 0) {
             const vatAccount = await Account.findOne({ name: 'VAT', company: companyId }).session(session);
             if (vatAccount) {
                 const partyAccount = await Account.findById(accountId).session(session);
@@ -1452,9 +2329,9 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
                     billId: newBill._id,
                     purchaseSalesType: partyAccount.name,
                     debit: 0,
-                    credit: vatAmount,
+                    credit: parseFloat(vatAmount),
                     paymentMode: paymentMode,
-                    balance: previousBalance + vatAmount,
+                    balance: previousBalance + parseFloat(vatAmount),
                     date: nepaliDate ? nepaliDate : new Date(billDate),
                     company: companyId,
                     user: userId,
@@ -1465,7 +2342,7 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
         }
 
         // Round-off transactions
-        if (roundOffAmount > 0) {
+        if (parseFloat(roundOffAmount) !== 0) {
             const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
             if (roundOffAccount) {
                 const partyAccount = await Account.findById(accountId).session(session);
@@ -1481,39 +2358,10 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
                     type: 'Sale',
                     billId: newBill._id,
                     purchaseSalesType: partyAccount.name,
-                    debit: 0,
-                    credit: roundOffAmount,
+                    debit: parseFloat(roundOffAmount) > 0 ? 0 : Math.abs(parseFloat(roundOffAmount)),
+                    credit: parseFloat(roundOffAmount) > 0 ? parseFloat(roundOffAmount) : 0,
                     paymentMode: paymentMode,
-                    balance: previousBalance + roundOffAmount,
-                    date: nepaliDate ? nepaliDate : new Date(billDate),
-                    company: companyId,
-                    user: userId,
-                    fiscalYear: currentFiscalYear
-                });
-                await roundOffTransaction.save({ session });
-            }
-        }
-
-        if (roundOffAmount < 0) {
-            const roundOffAccount = await Account.findOne({ name: 'Rounded Off', company: companyId }).session(session);
-            if (roundOffAccount) {
-                const partyAccount = await Account.findById(accountId).session(session);
-                if (!partyAccount) {
-                    await session.abortTransaction();
-                    session.endSession();
-                    return res.status(400).json({ error: 'Party account not found.' });
-                }
-                const roundOffTransaction = new Transaction({
-                    account: roundOffAccount._id,
-                    billNumber: billNumber,
-                    isType: 'RoundOff',
-                    type: 'Sale',
-                    billId: newBill._id,
-                    purchaseSalesType: partyAccount.name,
-                    debit: Math.abs(roundOffAmount),
-                    credit: 0,
-                    paymentMode: paymentMode,
-                    balance: previousBalance + roundOffAmount,
+                    balance: previousBalance + parseFloat(roundOffAmount),
                     date: nepaliDate ? nepaliDate : new Date(billDate),
                     company: companyId,
                     user: userId,
@@ -1533,10 +2381,10 @@ router.post('/credit-sales/open', isLoggedIn, ensureAuthenticated, ensureCompany
                     type: 'Sale',
                     billId: newBill._id,
                     purchaseSalesType: 'Sales',
-                    debit: finalAmount,
+                    debit: parseFloat(totalAmount),
                     credit: 0,
                     paymentMode: paymentMode,
-                    balance: previousBalance + finalAmount,
+                    balance: previousBalance + parseFloat(totalAmount),
                     date: nepaliDate ? nepaliDate : new Date(billDate),
                     company: companyId,
                     user: userId,
@@ -2114,7 +2962,7 @@ router.get('/cash-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected
 
         // 1. Fetch active cash accounts from Account collection
         const relevantGroups = await CompanyGroup.find({
-            name: { $in: ['Cash in Hand'] }
+            name: { $in: ['Cash in Hand', 'Cash Accounts'] }
         }).exec();
 
         const relevantGroupIds = relevantGroups.map(group => group._id);
@@ -2126,59 +2974,59 @@ router.get('/cash-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected
             companyGroups: { $in: relevantGroupIds }
         }).select('name address pan phone email defaultCashAccount');
 
-        // 2. Fetch previously used cash accounts from SalesBill collection
-        const usedCashAccounts = await SalesBill.aggregate([
-            {
-                $match: {
-                    company: new mongoose.Types.ObjectId(companyId),
-                    cashAccount: { $exists: true, $ne: null }
-                }
-            },
-            {
-                $group: {
-                    _id: "$cashAccount",
-                    address: { $first: "$cashAccountAddress" },
-                    pan: { $first: "$cashAccountPan" },
-                    phone: { $first: "$cashAccountPhone" },
-                    email: { $first: "$cashAccountEmail" }
-                }
-            },
-            {
-                $project: {
-                    _id: 0,
-                    name: "$_id",
-                    address: 1,
-                    pan: 1,
-                    phone: 1,
-                    email: 1,
-                    isHistorical: true // Flag to identify historical accounts
-                }
-            }
-        ]);
+        // // 2. Fetch previously used cash accounts from SalesBill collection
+        // const usedCashAccounts = await SalesBill.aggregate([
+        //     {
+        //         $match: {
+        //             company: new mongoose.Types.ObjectId(companyId),
+        //             cashAccount: { $exists: true, $ne: null }
+        //         }
+        //     },
+        //     {
+        //         $group: {
+        //             _id: "$cashAccount",
+        //             address: { $first: "$cashAccountAddress" },
+        //             pan: { $first: "$cashAccountPan" },
+        //             phone: { $first: "$cashAccountPhone" },
+        //             email: { $first: "$cashAccountEmail" }
+        //         }
+        //     },
+        //     {
+        //         $project: {
+        //             _id: 0,
+        //             name: "$_id",
+        //             address: 1,
+        //             pan: 1,
+        //             phone: 1,
+        //             email: 1,
+        //             isHistorical: true // Flag to identify historical accounts
+        //         }
+        //     }
+        // ]);
 
-        // Combine both results, ensuring no duplicates
-        const combinedAccounts = [...activeAccounts.map(acc => ({
-            ...acc.toObject(),
-            isHistorical: false
-        }))];
+        // // Combine both results, ensuring no duplicates
+        // const combinedAccounts = [...activeAccounts.map(acc => ({
+        //     ...acc.toObject(),
+        //     isHistorical: false
+        // }))];
 
-        usedCashAccounts.forEach(usedAccount => {
-            // Only add if not already in activeAccounts
-            if (!activeAccounts.some(acc => acc.name === usedAccount.name)) {
-                combinedAccounts.push({
-                    _id: null, // No ID since it's from SalesBill
-                    name: usedAccount.name,
-                    address: usedAccount.address,
-                    pan: usedAccount.pan,
-                    phone: usedAccount.phone,
-                    email: usedAccount.email,
-                    isHistorical: true
-                });
-            }
-        });
+        // usedCashAccounts.forEach(usedAccount => {
+        //     // Only add if not already in activeAccounts
+        //     if (!activeAccounts.some(acc => acc.name === usedAccount.name)) {
+        //         combinedAccounts.push({
+        //             _id: null, // No ID since it's from SalesBill
+        //             name: usedAccount.name,
+        //             address: usedAccount.address,
+        //             pan: usedAccount.pan,
+        //             phone: usedAccount.phone,
+        //             email: usedAccount.email,
+        //             isHistorical: true
+        //         });
+        //     }
+        // });
 
-        // Sort combined accounts alphabetically by name
-        combinedAccounts.sort((a, b) => a.name.localeCompare(b.name));
+        // // Sort combined accounts alphabetically by name
+        // combinedAccounts.sort((a, b) => a.name.localeCompare(b.name));
 
         // Prepare response data
         const responseData = {
@@ -2192,7 +3040,7 @@ router.get('/cash-sales', isLoggedIn, ensureAuthenticated, ensureCompanySelected
                     fiscalYear: company.fiscalYear
                 },
                 items: itemsWithStock,
-                accounts: combinedAccounts,
+                accounts: activeAccounts,
                 salesBills: bills.map(bill => ({
                     _id: bill._id,
                     billNumber: bill.billNumber,
@@ -2867,7 +3715,7 @@ router.get('/cash-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySel
 
         // 1. Fetch active cash accounts from Account collection
         const relevantGroups = await CompanyGroup.find({
-            name: { $in: ['Cash in Hand'] }
+            name: { $in: ['Cash in Hand', 'Cash Accounts'] }
         }).exec();
 
         const relevantGroupIds = relevantGroups.map(group => group._id);
@@ -2879,59 +3727,59 @@ router.get('/cash-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySel
             companyGroups: { $in: relevantGroupIds }
         }).select('name address pan phone email defaultCashAccount');
 
-        // 2. Fetch previously used cash accounts from SalesBill collection
-        const usedCashAccounts = await SalesBill.aggregate([
-            {
-                $match: {
-                    company: new mongoose.Types.ObjectId(companyId),
-                    cashAccount: { $exists: true, $ne: null }
-                }
-            },
-            {
-                $group: {
-                    _id: "$cashAccount",
-                    address: { $first: "$cashAccountAddress" },
-                    pan: { $first: "$cashAccountPan" },
-                    phone: { $first: "$cashAccountPhone" },
-                    email: { $first: "$cashAccountEmail" }
-                }
-            },
-            {
-                $project: {
-                    _id: 0,
-                    name: "$_id",
-                    address: 1,
-                    pan: 1,
-                    phone: 1,
-                    email: 1,
-                    isHistorical: true // Flag to identify historical accounts
-                }
-            }
-        ]);
+        // // 2. Fetch previously used cash accounts from SalesBill collection
+        // const usedCashAccounts = await SalesBill.aggregate([
+        //     {
+        //         $match: {
+        //             company: new mongoose.Types.ObjectId(companyId),
+        //             cashAccount: { $exists: true, $ne: null }
+        //         }
+        //     },
+        //     {
+        //         $group: {
+        //             _id: "$cashAccount",
+        //             address: { $first: "$cashAccountAddress" },
+        //             pan: { $first: "$cashAccountPan" },
+        //             phone: { $first: "$cashAccountPhone" },
+        //             email: { $first: "$cashAccountEmail" }
+        //         }
+        //     },
+        //     {
+        //         $project: {
+        //             _id: 0,
+        //             name: "$_id",
+        //             address: 1,
+        //             pan: 1,
+        //             phone: 1,
+        //             email: 1,
+        //             isHistorical: true // Flag to identify historical accounts
+        //         }
+        //     }
+        // ]);
 
-        // Combine both results, ensuring no duplicates
-        const combinedAccounts = [...activeAccounts.map(acc => ({
-            ...acc.toObject(),
-            isHistorical: false
-        }))];
+        // // Combine both results, ensuring no duplicates
+        // const combinedAccounts = [...activeAccounts.map(acc => ({
+        //     ...acc.toObject(),
+        //     isHistorical: false
+        // }))];
 
-        usedCashAccounts.forEach(usedAccount => {
-            // Only add if not already in activeAccounts
-            if (!activeAccounts.some(acc => acc.name === usedAccount.name)) {
-                combinedAccounts.push({
-                    _id: null, // No ID since it's from SalesBill
-                    name: usedAccount.name,
-                    address: usedAccount.address,
-                    pan: usedAccount.pan,
-                    phone: usedAccount.phone,
-                    email: usedAccount.email,
-                    isHistorical: true
-                });
-            }
-        });
+        // usedCashAccounts.forEach(usedAccount => {
+        //     // Only add if not already in activeAccounts
+        //     if (!activeAccounts.some(acc => acc.name === usedAccount.name)) {
+        //         combinedAccounts.push({
+        //             _id: null, // No ID since it's from SalesBill
+        //             name: usedAccount.name,
+        //             address: usedAccount.address,
+        //             pan: usedAccount.pan,
+        //             phone: usedAccount.phone,
+        //             email: usedAccount.email,
+        //             isHistorical: true
+        //         });
+        //     }
+        // });
 
-        // Sort combined accounts alphabetically by name
-        combinedAccounts.sort((a, b) => a.name.localeCompare(b.name));
+        // // Sort combined accounts alphabetically by name
+        // combinedAccounts.sort((a, b) => a.name.localeCompare(b.name));
 
 
         // Prepare response data
@@ -2946,7 +3794,7 @@ router.get('/cash-sales/open', isLoggedIn, ensureAuthenticated, ensureCompanySel
                     fiscalYear: company.fiscalYear
                 },
                 items: itemsWithStock,
-                accounts: combinedAccounts,
+                accounts: activeAccounts,
                 salesBills: bills.map(bill => ({
                     _id: bill._id,
                     billNumber: bill.billNumber,

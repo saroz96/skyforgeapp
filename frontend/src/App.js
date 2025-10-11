@@ -26,9 +26,8 @@ import ItemsCompany from './components/retailer/itemsCompany';
 import Units from './components/retailer/Unit';
 import MainUnits from './components/retailer/MainUnit';
 import Compositions from './components/retailer/Composition';
-import Accounts from './components/retailer/Account';
-import AccountGroups from './components/retailer/AccountGroup';
-import ViewItems from './components/ViewItems';
+import Accounts from './components/retailer/accounts/Account';
+import AccountGroups from './components/retailer/accounts/AccountGroup';
 import AccountDetails from './components/retailer/ViewAccount';
 import AddPurchase from './components/retailer/purchase/AddPurchase';
 import PurchaseBillsList from './components/retailer/purchase/List';
@@ -71,6 +70,7 @@ import UserDetail from './components/credential/UserDetail';
 import UserPermission from './components/credential/UserPermission';
 import ViewAdmin from './components/credential/ViewAdmin';
 import Items from './components/retailer/Items/Items';
+import ViewItems from './components/retailer/Items/ViewItems';
 import AddStockAdjustment from './components/retailer/stockAdjustment/AddStockAdjustment';
 import StockAdjustmentsList from './components/retailer/stockAdjustment/List';
 import ItemsLedger from './components/retailer/miscellaneous/ItemsLedger';
@@ -103,6 +103,9 @@ import DailyProfit from './components/retailer/dailyProfitAnalysis/DailyProfit';
 import DailyProfitResult from './components/retailer/dailyProfitAnalysis/DailyProfitResult';
 import AddDebitNote from './components/retailer/debitNote/AddDebitNote';
 import DebitNoteRegister from './components/retailer/debitNote/List';
+import ExistingFiscalYears from './components/fiscalYear/ExistingFiscalYears';
+import ChangeNewFiscalYear from './components/fiscalYear/ChangeNewFiscalYear';
+import SplitCompany from './components/company/SplitCompany';
 
 function AppContent() {
   const { currentUser } = useAuth();
@@ -158,6 +161,13 @@ function AppContent() {
               </ProtectedRoute>
             }
             />
+              <Route path="/split/company" element={
+              <ProtectedRoute>
+                <SplitCompany user={!currentUser} />
+              </ProtectedRoute>
+            }
+            />
+
             {/**dashboardV1 */}
             <Route path="/retailerDashboard/indexv1" element={
               <ProtectedRoute>
@@ -838,6 +848,24 @@ function AppContent() {
             />
             {/**======================================================*/}
 
+            {/**===================== List of All Existing FiscalYear ================ */}
+            <Route
+              path="/list-of-existing/fiscalYears"
+              element={
+                <ProtectedRoute>
+                  <ExistingFiscalYears />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/change-fiscal-year"
+              element={
+                <ProtectedRoute>
+                  <ChangeNewFiscalYear />
+                </ProtectedRoute>
+              }
+            />
+            {/**======================================================*/}
 
             <Route path="/unauthorized" element={<Unauthorized />} />
             <Route path="*" element={<Navigate to="/" replace />} />

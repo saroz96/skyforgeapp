@@ -8,9 +8,9 @@ import Form from 'react-bootstrap/Form';
 import Table from 'react-bootstrap/Table';
 import Badge from 'react-bootstrap/Badge';
 import Spinner from 'react-bootstrap/Spinner';
-import Header from '../retailer/Header';
-import NotificationToast from '../NotificationToast';
-import ProductModal from './dashboard/modals/ProductModal';
+import Header from '../Header';
+import NotificationToast from '../../NotificationToast';
+import ProductModal from '../dashboard/modals/ProductModal';
 
 const Accounts = () => {
     const navigate = useNavigate();

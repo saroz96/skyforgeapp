@@ -705,69 +705,200 @@ const AddSalesOpen = () => {
         };
     }, []);
 
+    // const calculateTotal = (itemsToCalculate = items) => {
+    //     let subTotal = 0;
+    //     let taxableAmount = 0;
+    //     let nonTaxableAmount = 0;
+
+    //     itemsToCalculate.forEach(item => {
+    //         subTotal += parseFloat(item.amount) || 0;
+
+    //         if (item.vatStatus === 'vatable') {
+    //             taxableAmount += parseFloat(item.amount) || 0;
+    //         } else {
+    //             nonTaxableAmount += parseFloat(item.amount) || 0;
+    //         }
+    //     });
+
+    //     const discountPercentage = parseFloat(formData.discountPercentage) || 0;
+    //     const discountAmount = parseFloat(formData.discountAmount) || 0;
+
+    //     const discountForTaxable = (taxableAmount * discountPercentage) / 100;
+    //     const discountForNonTaxable = (nonTaxableAmount * discountPercentage) / 100;
+
+    //     const finalTaxableAmount = taxableAmount - discountForTaxable;
+    //     const finalNonTaxableAmount = nonTaxableAmount - discountForNonTaxable;
+
+    //     let vatAmount = 0;
+    //     if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
+    //         vatAmount = (finalTaxableAmount * formData.vatPercentage) / 100;
+    //     }
+
+    //     const roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
+    //     const totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount + roundOffAmount;
+
+    //     return {
+    //         subTotal,
+    //         taxableAmount: finalTaxableAmount,
+    //         nonTaxableAmount: finalNonTaxableAmount,
+    //         vatAmount,
+    //         totalAmount
+    //     };
+    // };
+
     const calculateTotal = (itemsToCalculate = items) => {
+        // Initialize all amounts with proper precision
         let subTotal = 0;
         let taxableAmount = 0;
         let nonTaxableAmount = 0;
 
+        // Calculate item amounts with proper rounding
         itemsToCalculate.forEach(item => {
-            subTotal += parseFloat(item.amount) || 0;
+            const itemAmount = parseFloat(item.amount) || 0;
+            subTotal = preciseAdd(subTotal, itemAmount);
 
             if (item.vatStatus === 'vatable') {
-                taxableAmount += parseFloat(item.amount) || 0;
+                taxableAmount = preciseAdd(taxableAmount, itemAmount);
             } else {
-                nonTaxableAmount += parseFloat(item.amount) || 0;
+                nonTaxableAmount = preciseAdd(nonTaxableAmount, itemAmount);
             }
         });
 
         const discountPercentage = parseFloat(formData.discountPercentage) || 0;
         const discountAmount = parseFloat(formData.discountAmount) || 0;
 
-        const discountForTaxable = (taxableAmount * discountPercentage) / 100;
-        const discountForNonTaxable = (nonTaxableAmount * discountPercentage) / 100;
+        // Calculate effective discount (prioritize discount amount if both are provided)
+        let effectiveDiscount = 0;
+        let discountForTaxable = 0;
+        let discountForNonTaxable = 0;
 
-        const finalTaxableAmount = taxableAmount - discountForTaxable;
-        const finalNonTaxableAmount = nonTaxableAmount - discountForNonTaxable;
+        if (discountAmount > 0) {
+            // Use discount amount directly
+            effectiveDiscount = discountAmount;
 
-        let vatAmount = 0;
-        if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
-            vatAmount = (finalTaxableAmount * formData.vatPercentage) / 100;
+            // Allocate discount proportionally between taxable and non-taxable amounts
+            if (subTotal > 0) {
+                const taxableRatio = preciseDivide(taxableAmount, subTotal);
+                const nonTaxableRatio = preciseDivide(nonTaxableAmount, subTotal);
+
+                discountForTaxable = preciseMultiply(effectiveDiscount, taxableRatio);
+                discountForNonTaxable = preciseMultiply(effectiveDiscount, nonTaxableRatio);
+            }
+        } else if (discountPercentage > 0) {
+            // Use discount percentage
+            discountForTaxable = preciseMultiply(taxableAmount, preciseDivide(discountPercentage, 100));
+            discountForNonTaxable = preciseMultiply(nonTaxableAmount, preciseDivide(discountPercentage, 100));
+            effectiveDiscount = preciseAdd(discountForTaxable, discountForNonTaxable);
         }
 
+        // Apply discount
+        const finalTaxableAmount = preciseSubtract(taxableAmount, discountForTaxable);
+        const finalNonTaxableAmount = preciseSubtract(nonTaxableAmount, discountForNonTaxable);
+
+        // Calculate VAT
+        let vatAmount = 0;
+        if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
+            vatAmount = preciseMultiply(finalTaxableAmount, preciseDivide(formData.vatPercentage, 100));
+        }
+
+        // Calculate total before round-off
+        let totalBeforeRoundOff = preciseAdd(
+            preciseAdd(finalTaxableAmount, finalNonTaxableAmount),
+            vatAmount
+        );
+
         const roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
-        const totalAmount = finalTaxableAmount + finalNonTaxableAmount + vatAmount + roundOffAmount;
+        const totalAmount = preciseAdd(totalBeforeRoundOff, roundOffAmount);
 
         return {
-            subTotal,
-            taxableAmount: finalTaxableAmount,
-            nonTaxableAmount: finalNonTaxableAmount,
-            vatAmount,
-            totalAmount
+            subTotal: preciseRound(subTotal, 2),
+            taxableAmount: preciseRound(finalTaxableAmount, 2),
+            nonTaxableAmount: preciseRound(finalNonTaxableAmount, 2),
+            vatAmount: preciseRound(vatAmount, 2),
+            totalAmount: preciseRound(totalAmount, 2),
+            discountAmount: preciseRound(effectiveDiscount, 2),
+            roundOffAmount: preciseRound(roundOffAmount, 2)
         };
     };
 
+    // const handleDiscountPercentageChange = (e) => {
+    //     const value = parseFloat(e.target.value) || 0;
+    //     const subTotal = calculateTotal().subTotal;
+    //     const discountAmount = (subTotal * value) / 100;
+
+    //     setFormData({
+    //         ...formData,
+    //         discountPercentage: value,
+    //         discountAmount: discountAmount.toFixed(2)
+    //     });
+    // };
+
+    // const handleDiscountAmountChange = (e) => {
+    //     const value = parseFloat(e.target.value) || 0;
+    //     const subTotal = calculateTotal().subTotal;
+    //     const discountPercentage = subTotal > 0 ? (value / subTotal) * 100 : 0;
+
+    //     setFormData({
+    //         ...formData,
+    //         discountAmount: value,
+    //         discountPercentage: discountPercentage.toFixed(2)
+    //     });
+    // };
+
     const handleDiscountPercentageChange = (e) => {
         const value = parseFloat(e.target.value) || 0;
+
+        // Validate percentage range
+        const validatedValue = Math.min(Math.max(value, 0), 100);
+
+        // Calculate discount amount based on subtotal
         const subTotal = calculateTotal().subTotal;
-        const discountAmount = (subTotal * value) / 100;
+        const discountAmount = preciseMultiply(subTotal, preciseDivide(validatedValue, 100));
 
         setFormData({
             ...formData,
-            discountPercentage: value,
-            discountAmount: discountAmount.toFixed(2)
+            discountPercentage: validatedValue,
+            discountAmount: preciseRound(discountAmount, 2)
         });
     };
 
     const handleDiscountAmountChange = (e) => {
         const value = parseFloat(e.target.value) || 0;
         const subTotal = calculateTotal().subTotal;
-        const discountPercentage = subTotal > 0 ? (value / subTotal) * 100 : 0;
+
+        // Validate discount amount doesn't exceed subtotal
+        const validatedValue = Math.min(Math.max(value, 0), subTotal);
+
+        // Calculate discount percentage
+        const discountPercentage = subTotal > 0 ?
+            preciseMultiply(preciseDivide(validatedValue, subTotal), 100) : 0;
 
         setFormData({
             ...formData,
-            discountAmount: value,
-            discountPercentage: discountPercentage.toFixed(2)
+            discountAmount: validatedValue,
+            discountPercentage: preciseRound(discountPercentage, 2)
         });
+    };
+
+    // Precision utility functions
+    const preciseAdd = (a, b) => {
+        return parseFloat((parseFloat(a) + parseFloat(b)).toFixed(10));
+    };
+
+    const preciseSubtract = (a, b) => {
+        return parseFloat((parseFloat(a) - parseFloat(b)).toFixed(10));
+    };
+
+    const preciseMultiply = (a, b) => {
+        return parseFloat((parseFloat(a) * parseFloat(b)).toFixed(10));
+    };
+
+    const preciseDivide = (a, b) => {
+        return b !== 0 ? parseFloat((parseFloat(a) / parseFloat(b)).toFixed(10)) : 0;
+    };
+
+    const preciseRound = (value, decimals = 2) => {
+        return parseFloat(value.toFixed(decimals));
     };
 
     // Update the fetch function
@@ -909,8 +1040,28 @@ const AddSalesOpen = () => {
         setIsSaving(true);
 
         try {
+            // Calculate all values before submission
+            const calculatedValues = calculateTotal();
+            
+            // const billData = {
+            //     ...formData,
+            //     items: items.map(item => ({
+            //         item: item.item,
+            //         batchNumber: item.batchNumber,
+            //         expiryDate: item.expiryDate,
+            //         quantity: item.quantity,
+            //         unit: item.unit?._id,
+            //         price: item.price,
+            //         puPrice: item.puPrice,
+            //         netPuPrice: item.netPuPrice || item.puPrice,
+            //         vatStatus: item.vatStatus,
+            //         uniqueUuId: item.uniqueUuId
+            //     })),
+            //     print
+            // };
+
             const billData = {
-                ...formData,
+                accountId: formData.accountId,
                 items: items.map(item => ({
                     item: item.item,
                     batchNumber: item.batchNumber,
@@ -923,6 +1074,22 @@ const AddSalesOpen = () => {
                     vatStatus: item.vatStatus,
                     uniqueUuId: item.uniqueUuId
                 })),
+                vatPercentage: formData.vatPercentage,
+                transactionDateNepali: formData.transactionDateNepali,
+                transactionDateRoman: formData.transactionDateRoman,
+                billDate: formData.billDate,
+                nepaliDate: formData.nepaliDate,
+                paymentMode: formData.paymentMode,
+                isVatExempt: formData.isVatExempt,
+                discountPercentage: formData.discountPercentage,
+                discountAmount: formData.discountAmount,
+                roundOffAmount: formData.roundOffAmount,
+                // Include calculated values
+                subTotal: calculatedValues.subTotal,
+                taxableAmount: calculatedValues.taxableAmount,
+                nonTaxableAmount: calculatedValues.nonTaxableAmount,
+                vatAmount: calculatedValues.vatAmount,
+                totalAmount: calculatedValues.totalAmount,
                 print
             };
 

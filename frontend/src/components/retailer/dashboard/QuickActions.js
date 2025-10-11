@@ -2,8 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import '../../../stylesheet/retailer/helper/QuickActions.css'
 
-
-const QuickActions = () => {
+const QuickActions = ({onPosSaleClick}) => {
   const navigate = useNavigate();
 
   const handleActionClick = (path) => {
@@ -26,7 +25,24 @@ const QuickActions = () => {
         </div>
         <div className="card-body p-2">
           <div className="row g-2">
-            {/* First Row */}
+            {/* POS Sale Button - Added as first item */}
+            <div className="col-md-4 d-flex">
+              {/* <button
+                className="btn btn-warning w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
+                onClick={() => handleActionClick('/retailer/pos/cash-sales')}>
+                <i className="bi bi-terminal-fill fs-3 mb-2"></i>
+                <span className="text-wrap fw-bold">POS Sale</span>
+              </button> */}
+              <button
+                className="btn btn-warning w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
+                onClick={onPosSaleClick}  // Changed to use prop
+              >
+                <i className="bi bi-terminal-fill fs-3 mb-2"></i>
+                <span className="text-wrap fw-bold">POS Sale</span>
+              </button>
+            </div>
+            
+            {/* First Row - Adjusted remaining buttons */}
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
@@ -43,6 +59,8 @@ const QuickActions = () => {
                 <span className="text-wrap">Create Items</span>
               </button>
             </div>
+
+            {/* Second Row */}
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
@@ -51,8 +69,6 @@ const QuickActions = () => {
                 <span className="text-wrap">Purchase</span>
               </button>
             </div>
-
-            {/* Second Row */}
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
@@ -69,6 +85,8 @@ const QuickActions = () => {
                 <span className="text-wrap">Cash Sales Open</span>
               </button>
             </div>
+
+            {/* Third Row */}
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
@@ -77,8 +95,6 @@ const QuickActions = () => {
                 <span className="text-wrap">Credit Sales</span>
               </button>
             </div>
-
-            {/* Third Row */}
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
@@ -95,6 +111,8 @@ const QuickActions = () => {
                 <span className="text-wrap">Payment</span>
               </button>
             </div>
+
+            {/* Fourth Row - Moved Receipt button here */}
             <div className="col-md-4 d-flex">
               <button
                 className="btn btn-light w-100 d-flex flex-column align-items-center justify-content-center p-2 action-btn"
@@ -105,34 +123,6 @@ const QuickActions = () => {
             </div>
           </div>
         </div>
-        {/* <div className="card-footer border-0 pt-2 pb-3">
-          <div className="row g-0">
-            <div className="col-4 text-center">
-              <button 
-                className="text-white d-block p-2 hover-effect bg-transparent border-0 w-100"
-                onClick={() => handleActionClick('/parties')}>
-                <i className="bi bi-people-fill fs-4 d-block"></i>
-                <small>Parties</small>
-              </button>
-            </div>
-            <div className="col-4 text-center">
-              <button 
-                className="text-white d-block p-2 hover-effect bg-transparent border-0 w-100"
-                onClick={() => handleActionClick('/items')}>
-                <i className="bi bi-box-fill fs-4 d-block"></i>
-                <small>Items</small>
-              </button>
-            </div>
-            <div className="col-4 text-center">
-              <button 
-                className="text-white d-block p-2 hover-effect bg-transparent border-0 w-100"
-                onClick={() => handleActionClick('/api/retailer/statement')}>
-                <i className="bi bi-graph-up-arrow fs-4 d-block"></i>
-                <small>Reports</small>
-              </button>
-            </div>
-          </div>
-        </div> */}
       </div>
     </div>
   );

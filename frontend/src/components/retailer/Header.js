@@ -7,10 +7,13 @@ import { useAuth } from '../../context/AuthContext';
 import axios from 'axios';
 import Footer from './Footer';
 import { usePageNotRefreshContext } from './PageNotRefreshContext';
+import AccountsModal from './accounts/AccountModal';
 
 const Header = () => {
   const { logout, currentUser } = useAuth();
   const { headerDraftSave, setHeaderDraftSave, clearHeaderDraft } = usePageNotRefreshContext();
+      const [showAccountsModal, setShowAccountsModal] = useState(false);
+  
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState('light');
   const navigate = useNavigate();
@@ -214,6 +217,42 @@ const Header = () => {
             </div>
           </li>
         )}
+
+      {/* Accounts Menu */}
+      {/* {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Sales' ||
+        user?.role === 'Purchase' || user?.role === 'Account' || user?.isAdmin ||
+        user?.menuPermissions?.get('AccountsHeader')) && (
+          <li className="menu-item dropdown">
+            <Link to="#" className="active">
+              Accounts
+            </Link>
+            <div className="sub-menu-wrapper slideInUp">
+              <ul className="sub-menu">
+                {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Sales' ||
+                  user?.role === 'Purchase' || user?.role === 'Account' || user?.isAdmin ||
+                  user?.menuPermissions?.get('Account')) && (
+                    <li className="menu-item">
+                      <Link
+                        to="#"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setShowAccountsModal(true);
+                        }}
+                      >
+                        Account
+                      </Link>
+                    </li>
+                  )}
+                {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Account' || user?.isAdmin ||
+                  user?.menuPermissions?.get('AccountGroup')) && (
+                    <li className="menu-item">
+                      <Link to="/retailer/account-group">Account Group</Link>
+                    </li>
+                  )}
+              </ul>
+            </div>
+          </li>
+        )} */}
 
       {/* Items Menu */}
       {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Sales' ||
@@ -787,7 +826,7 @@ const Header = () => {
                 {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' ||
                   user?.isAdmin || user?.menuPermissions?.get('existingFiscalYear')) && (
                     <li className="menu-item">
-                      <Link to="/switch-fiscal-year">Existing Fiscal Year</Link>
+                      <Link to="/list-of-existing/fiscalYears">Existing Fiscal Year</Link>
                     </li>
                   )}
                 {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' ||
@@ -913,6 +952,18 @@ const Header = () => {
                 <FaTimes />
               </button>
             )}
+
+             {/* Accounts Modal */}
+            <AccountsModal
+                show={showAccountsModal}
+                onClose={() => setShowAccountsModal(false)}
+                onAccountCreated={(accountData) => {
+                    // Handle account creation if needed
+                    console.log('Account created:', accountData);
+                }}
+            />
+
+
             {/* Mobile Menu */}
             <nav className={`mobile-menu${mobileMenuOpen ? ' open' : ''}`}>
               {mainMenuContent}

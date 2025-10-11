@@ -10,6 +10,8 @@ import '../../../stylesheet/retailer/purchase/EditPurchase.css'
 import '../../../stylesheet/noDateIcon.css'
 import ProductModal from '../dashboard/modals/ProductModal';
 import AccountBalanceDisplay from '../payment/AccountBalanceDisplay';
+import useDebounce from '../../../hooks/useDebounce';
+import VirtualizedItemList from '../../VirtualizedItemList';
 
 
 const EditPurchase = () => {
@@ -21,6 +23,11 @@ const EditPurchase = () => {
         displayTransactionsForSalesReturn: false,
         displayTransactionsForPurchaseReturn: false
     });
+    // Add these state variables with your existing state declarations
+    const [searchQuery, setSearchQuery] = useState('');
+    const [lastSearchQuery, setLastSearchQuery] = useState(''); // Store the last search
+    const [shouldShowLastSearchResults, setShouldShowLastSearchResults] = useState(false);
+    const debouncedSearchQuery = useDebounce(searchQuery, 50);
 
     const [loadingItems, setLoadingItems] = useState(new Set());
     const continueButtonRef = useRef(null);
@@ -293,38 +300,56 @@ const EditPurchase = () => {
         setShowAccountModal(false);
     };
 
+    // const handleItemSearch = (e) => {
+    //     const query = e.target.value.toLowerCase();
+    //     setShowItemDropdown(query.length > 0 || e.type === 'focus');
+
+    //     if (query.length === 0) {
+    //         // Show all items when search is empty
+    //         const filtered = allItems.filter(item => {
+    //             if (formData.isVatExempt === 'all') return true;
+    //             if (formData.isVatExempt === 'false') return item.vatStatus === 'vatable';
+    //             if (formData.isVatExempt === 'true') return item.vatStatus === 'vatExempt';
+    //             return true;
+    //         });
+    //         setFilteredItems(filtered);
+    //         return;
+    //     }
+
+    //     let filtered = allItems.filter(item => {
+    //         const matchesSearch = item.name.toLowerCase().includes(query) ||
+    //             (item.hscode && item.hscode.toString().toLowerCase().includes(query)) ||
+    //             (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(query));
+
+    //         if (formData.isVatExempt === 'all') return matchesSearch;
+    //         if (formData.isVatExempt === 'false') return matchesSearch && item.vatStatus === 'vatable';
+    //         if (formData.isVatExempt === 'true') return matchesSearch && item.vatStatus === 'vatExempt';
+    //         return matchesSearch;
+    //     }).sort((a, b) => a.name.localeCompare(b.name));
+
+    //     setFilteredItems(filtered);
+    // };
+
     const handleItemSearch = (e) => {
         const query = e.target.value.toLowerCase();
-        setShowItemDropdown(query.length > 0 || e.type === 'focus');
+        setSearchQuery(query);
 
-        if (query.length === 0) {
-            // Show all items when search is empty
-            const filtered = allItems.filter(item => {
-                if (formData.isVatExempt === 'all') return true;
-                if (formData.isVatExempt === 'false') return item.vatStatus === 'vatable';
-                if (formData.isVatExempt === 'true') return item.vatStatus === 'vatExempt';
-                return true;
-            });
-            setFilteredItems(filtered);
-            return;
+        // When user starts typing, disable showing last search results
+        if (query.length > 0) {
+            setShouldShowLastSearchResults(false);
         }
 
-        let filtered = allItems.filter(item => {
-            const matchesSearch = item.name.toLowerCase().includes(query) ||
-                (item.hscode && item.hscode.toString().toLowerCase().includes(query)) ||
-                (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(query));
-
-            if (formData.isVatExempt === 'all') return matchesSearch;
-            if (formData.isVatExempt === 'false') return matchesSearch && item.vatStatus === 'vatable';
-            if (formData.isVatExempt === 'true') return matchesSearch && item.vatStatus === 'vatExempt';
-            return matchesSearch;
-        }).sort((a, b) => a.name.localeCompare(b.name));
-
-        setFilteredItems(filtered);
+        setShowItemDropdown(true);
     };
 
 
     const addItemToBill = async (item) => {
+
+        if (itemSearchRef.current?.value) {
+            setLastSearchQuery(itemSearchRef.current.value);
+            setShouldShowLastSearchResults(true);
+        }
+
         const newItem = {
             item: item._id,
             uniqueNumber: item.uniqueNumber || 'N/A',
@@ -357,7 +382,12 @@ const EditPurchase = () => {
         }));
         setItems([...items, newItem]);
         setShowItemDropdown(false);
-        itemSearchRef.current.value = '';
+        // itemSearchRef.current.value = '';
+
+        setSearchQuery('');
+        if (itemSearchRef.current) {
+            itemSearchRef.current.value = '';
+        }
 
         // Update the transaction fetching part for PURCHASE
         if (transactionSettings.displayTransactionsForPurchase && formData.accountId) {
@@ -412,6 +442,63 @@ const EditPurchase = () => {
             }
         }, 100);
     };
+
+    // Memoized filtered items calculation
+    const memoizedFilteredItems = React.useMemo(() => {
+        // If we should show last search results and there's a last search query
+        if (shouldShowLastSearchResults && lastSearchQuery && !searchQuery) {
+            return allItems.filter(item => {
+                const matchesSearch = item.name.toLowerCase().includes(lastSearchQuery.toLowerCase()) ||
+                    (item.hscode && item.hscode.toString().toLowerCase().includes(lastSearchQuery.toLowerCase())) ||
+                    (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(lastSearchQuery.toLowerCase())) ||
+                    (item.category && item.category.name.toLowerCase().includes(lastSearchQuery.toLowerCase()));
+
+                if (formData.isVatExempt === 'all') return matchesSearch;
+                if (formData.isVatExempt === 'false') return matchesSearch && item.vatStatus === 'vatable';
+                if (formData.isVatExempt === 'true') return matchesSearch && item.vatStatus === 'vatExempt';
+                return matchesSearch;
+            });
+        }
+
+        // Normal search behavior
+        if (!searchQuery && allItems.length > 0) {
+            return allItems.filter(item => {
+                if (formData.isVatExempt === 'all') return true;
+                if (formData.isVatExempt === 'false') return item.vatStatus === 'vatable';
+                if (formData.isVatExempt === 'true') return item.vatStatus === 'vatExempt';
+                return true;
+            });
+        }
+
+        if (searchQuery.length === 0) return [];
+
+        return allItems.filter(item => {
+            const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                (item.hscode && item.hscode.toString().toLowerCase().includes(searchQuery.toLowerCase())) ||
+                (item.uniqueNumber && item.uniqueNumber.toString().toLowerCase().includes(searchQuery.toLowerCase())) ||
+                (item.category && item.category.name.toLowerCase().includes(searchQuery.toLowerCase()));
+
+            if (formData.isVatExempt === 'all') return matchesSearch;
+            if (formData.isVatExempt === 'false') return matchesSearch && item.vatStatus === 'vatable';
+            if (formData.isVatExempt === 'true') return matchesSearch && item.vatStatus === 'vatExempt';
+            return matchesSearch;
+        });
+    }, [allItems, formData.isVatExempt, searchQuery, lastSearchQuery, shouldShowLastSearchResults]);
+
+    // Update your search input's onFocus handler
+    const handleSearchFocus = () => {
+        setShowItemDropdown(true);
+
+        // If we have a last search query and the input is empty, show those results
+        if (lastSearchQuery && !searchQuery) {
+            setShouldShowLastSearchResults(true);
+        }
+
+        document.querySelectorAll('.dropdown-item').forEach(item => {
+            item.classList.remove('active');
+        });
+    };
+
 
     const getDefaultExpiryDate = () => {
         const today = new Date();
@@ -542,191 +629,191 @@ const EditPurchase = () => {
     // };
 
     // Precision utility functions (add these at the top of the component)
-const preciseAdd = (a, b) => {
-    return parseFloat((parseFloat(a) + parseFloat(b)).toFixed(10));
-};
-
-const preciseSubtract = (a, b) => {
-    return parseFloat((parseFloat(a) - parseFloat(b)).toFixed(10));
-};
-
-const preciseMultiply = (a, b) => {
-    return parseFloat((parseFloat(a) * parseFloat(b)).toFixed(10));
-};
-
-const preciseDivide = (a, b) => {
-    return b !== 0 ? parseFloat((parseFloat(a) / parseFloat(b)).toFixed(10)) : 0;
-};
-
-const preciseRound = (value, decimals = 2) => {
-    return parseFloat(value.toFixed(decimals));
-};
-
-// Replace the calculateTotal function with this robust version
-const calculateTotal = (itemsToCalculate = formData.items) => {
-    // Initialize all amounts with proper precision
-    let subTotal = 0;
-    let taxableAmount = 0;
-    let nonTaxableAmount = 0;
-    let totalCCAmount = 0;
-    let taxableCCAmount = 0;
-    let nonTaxableCCAmount = 0;
-
-    // Calculate item amounts with proper rounding
-    itemsToCalculate.forEach(item => {
-        const itemAmount = parseFloat(item.amount) || 0;
-        const itemCCAmount = parseFloat(item.itemCCAmount) || 0;
-        
-        subTotal = preciseAdd(subTotal, itemAmount);
-        totalCCAmount = preciseAdd(totalCCAmount, itemCCAmount);
-
-        if (item.vatStatus === 'vatable') {
-            taxableAmount = preciseAdd(taxableAmount, itemAmount);
-            taxableCCAmount = preciseAdd(taxableCCAmount, itemCCAmount);
-        } else {
-            nonTaxableAmount = preciseAdd(nonTaxableAmount, itemAmount);
-            nonTaxableCCAmount = preciseAdd(nonTaxableCCAmount, itemCCAmount);
-        }
-    });
-
-    const discountPercentage = parseFloat(formData.discountPercentage) || 0;
-    const discountAmount = parseFloat(formData.discountAmount) || 0;
-
-    // Calculate effective discount (prioritize discount amount if both are provided)
-    let effectiveDiscount = 0;
-    let discountForTaxable = 0;
-    let discountForNonTaxable = 0;
-
-    if (discountAmount > 0) {
-        // Use discount amount directly
-        effectiveDiscount = discountAmount;
-        
-        // Allocate discount proportionally between taxable and non-taxable amounts
-        if (subTotal > 0) {
-            const taxableRatio = preciseDivide(taxableAmount, subTotal);
-            const nonTaxableRatio = preciseDivide(nonTaxableAmount, subTotal);
-            
-            discountForTaxable = preciseMultiply(effectiveDiscount, taxableRatio);
-            discountForNonTaxable = preciseMultiply(effectiveDiscount, nonTaxableRatio);
-        }
-    } else if (discountPercentage > 0) {
-        // Use discount percentage
-        discountForTaxable = preciseMultiply(taxableAmount, preciseDivide(discountPercentage, 100));
-        discountForNonTaxable = preciseMultiply(nonTaxableAmount, preciseDivide(discountPercentage, 100));
-        effectiveDiscount = preciseAdd(discountForTaxable, discountForNonTaxable);
-    }
-
-    // Apply discount and add CC amounts
-    const finalTaxableAmount = preciseSubtract(
-        preciseAdd(taxableAmount, taxableCCAmount),
-        discountForTaxable
-    );
-    
-    const finalNonTaxableAmount = preciseSubtract(
-        preciseAdd(nonTaxableAmount, nonTaxableCCAmount),
-        discountForNonTaxable
-    );
-
-    // Calculate VAT
-    let vatAmount = 0;
-    if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
-        vatAmount = preciseMultiply(finalTaxableAmount, preciseDivide(formData.vatPercentage, 100));
-    }
-
-    // Calculate total before round-off
-    let totalBeforeRoundOff = preciseAdd(
-        preciseAdd(finalTaxableAmount, finalNonTaxableAmount),
-        vatAmount
-    );
-
-    const roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
-    const totalAmount = preciseAdd(totalBeforeRoundOff, roundOffAmount);
-
-    return {
-        subTotal: preciseRound(subTotal, 2),
-        taxableAmount: preciseRound(finalTaxableAmount, 2),
-        nonTaxableAmount: preciseRound(finalNonTaxableAmount, 2),
-        vatAmount: preciseRound(vatAmount, 2),
-        totalAmount: preciseRound(totalAmount, 2),
-        totalCCAmount: preciseRound(totalCCAmount, 2),
-        discountAmount: preciseRound(effectiveDiscount, 2),
-        roundOffAmount: preciseRound(roundOffAmount, 2)
+    const preciseAdd = (a, b) => {
+        return parseFloat((parseFloat(a) + parseFloat(b)).toFixed(10));
     };
-};
 
-// Replace the handleDiscountPercentageChange function
-const handleDiscountPercentageChange = (e) => {
-    const value = parseFloat(e.target.value) || 0;
-    
-    // Validate percentage range
-    const validatedValue = Math.min(Math.max(value, 0), 100);
-    
-    // Calculate discount amount based on subtotal
-    const subTotal = calculateTotal().subTotal;
-    const discountAmount = preciseMultiply(subTotal, preciseDivide(validatedValue, 100));
+    const preciseSubtract = (a, b) => {
+        return parseFloat((parseFloat(a) - parseFloat(b)).toFixed(10));
+    };
 
-    setFormData({
-        ...formData,
-        discountPercentage: validatedValue,
-        discountAmount: preciseRound(discountAmount, 2)
-    });
-};
+    const preciseMultiply = (a, b) => {
+        return parseFloat((parseFloat(a) * parseFloat(b)).toFixed(10));
+    };
 
-// Replace the handleDiscountAmountChange function
-const handleDiscountAmountChange = (e) => {
-    const value = parseFloat(e.target.value) || 0;
-    const subTotal = calculateTotal().subTotal;
-    
-    // Validate discount amount doesn't exceed subtotal
-    const validatedValue = Math.min(Math.max(value, 0), subTotal);
-    
-    // Calculate discount percentage
-    const discountPercentage = subTotal > 0 ? 
-        preciseMultiply(preciseDivide(validatedValue, subTotal), 100) : 0;
+    const preciseDivide = (a, b) => {
+        return b !== 0 ? parseFloat((parseFloat(a) / parseFloat(b)).toFixed(10)) : 0;
+    };
 
-    setFormData({
-        ...formData,
-        discountAmount: validatedValue,
-        discountPercentage: preciseRound(discountPercentage, 2)
-    });
-};
+    const preciseRound = (value, decimals = 2) => {
+        return parseFloat(value.toFixed(decimals));
+    };
 
-// Update the updateItemField function to use precise calculations
-const updateItemField = (index, field, value) => {
-    const updatedItems = [...formData.items];
-    updatedItems[index][field] = value;
+    // Replace the calculateTotal function with this robust version
+    const calculateTotal = (itemsToCalculate = formData.items) => {
+        // Initialize all amounts with proper precision
+        let subTotal = 0;
+        let taxableAmount = 0;
+        let nonTaxableAmount = 0;
+        let totalCCAmount = 0;
+        let taxableCCAmount = 0;
+        let nonTaxableCCAmount = 0;
 
-    if (field === 'quantity' || field === 'puPrice') {
-        const quantity = parseFloat(updatedItems[index].quantity) || 0;
-        const puPrice = parseFloat(updatedItems[index].puPrice) || 0;
-        updatedItems[index].amount = preciseRound(preciseMultiply(quantity, puPrice), 2);
-    }
+        // Calculate item amounts with proper rounding
+        itemsToCalculate.forEach(item => {
+            const itemAmount = parseFloat(item.amount) || 0;
+            const itemCCAmount = parseFloat(item.itemCCAmount) || 0;
 
-    setFormData(prev => ({
-        ...prev,
-        items: updatedItems
-    }));
+            subTotal = preciseAdd(subTotal, itemAmount);
+            totalCCAmount = preciseAdd(totalCCAmount, itemCCAmount);
 
-    // Recalculate discounts if they have values
-    if (formData.discountPercentage || formData.discountAmount) {
-        const subTotal = calculateTotal(updatedItems).subTotal;
+            if (item.vatStatus === 'vatable') {
+                taxableAmount = preciseAdd(taxableAmount, itemAmount);
+                taxableCCAmount = preciseAdd(taxableCCAmount, itemCCAmount);
+            } else {
+                nonTaxableAmount = preciseAdd(nonTaxableAmount, itemAmount);
+                nonTaxableCCAmount = preciseAdd(nonTaxableCCAmount, itemCCAmount);
+            }
+        });
 
-        if (formData.discountPercentage) {
-            const discountAmount = preciseMultiply(subTotal, preciseDivide(formData.discountPercentage, 100));
-            setFormData(prev => ({
-                ...prev,
-                discountAmount: preciseRound(discountAmount, 2)
-            }));
-        } else if (formData.discountAmount) {
-            const discountPercentage = subTotal > 0 ? 
-                preciseMultiply(preciseDivide(formData.discountAmount, subTotal), 100) : 0;
-            setFormData(prev => ({
-                ...prev,
-                discountPercentage: preciseRound(discountPercentage, 2)
-            }));
+        const discountPercentage = parseFloat(formData.discountPercentage) || 0;
+        const discountAmount = parseFloat(formData.discountAmount) || 0;
+
+        // Calculate effective discount (prioritize discount amount if both are provided)
+        let effectiveDiscount = 0;
+        let discountForTaxable = 0;
+        let discountForNonTaxable = 0;
+
+        if (discountAmount > 0) {
+            // Use discount amount directly
+            effectiveDiscount = discountAmount;
+
+            // Allocate discount proportionally between taxable and non-taxable amounts
+            if (subTotal > 0) {
+                const taxableRatio = preciseDivide(taxableAmount, subTotal);
+                const nonTaxableRatio = preciseDivide(nonTaxableAmount, subTotal);
+
+                discountForTaxable = preciseMultiply(effectiveDiscount, taxableRatio);
+                discountForNonTaxable = preciseMultiply(effectiveDiscount, nonTaxableRatio);
+            }
+        } else if (discountPercentage > 0) {
+            // Use discount percentage
+            discountForTaxable = preciseMultiply(taxableAmount, preciseDivide(discountPercentage, 100));
+            discountForNonTaxable = preciseMultiply(nonTaxableAmount, preciseDivide(discountPercentage, 100));
+            effectiveDiscount = preciseAdd(discountForTaxable, discountForNonTaxable);
         }
-    }
-};
+
+        // Apply discount and add CC amounts
+        const finalTaxableAmount = preciseSubtract(
+            preciseAdd(taxableAmount, taxableCCAmount),
+            discountForTaxable
+        );
+
+        const finalNonTaxableAmount = preciseSubtract(
+            preciseAdd(nonTaxableAmount, nonTaxableCCAmount),
+            discountForNonTaxable
+        );
+
+        // Calculate VAT
+        let vatAmount = 0;
+        if (formData.isVatExempt === 'false' || formData.isVatExempt === 'all') {
+            vatAmount = preciseMultiply(finalTaxableAmount, preciseDivide(formData.vatPercentage, 100));
+        }
+
+        // Calculate total before round-off
+        let totalBeforeRoundOff = preciseAdd(
+            preciseAdd(finalTaxableAmount, finalNonTaxableAmount),
+            vatAmount
+        );
+
+        const roundOffAmount = parseFloat(formData.roundOffAmount) || 0;
+        const totalAmount = preciseAdd(totalBeforeRoundOff, roundOffAmount);
+
+        return {
+            subTotal: preciseRound(subTotal, 2),
+            taxableAmount: preciseRound(finalTaxableAmount, 2),
+            nonTaxableAmount: preciseRound(finalNonTaxableAmount, 2),
+            vatAmount: preciseRound(vatAmount, 2),
+            totalAmount: preciseRound(totalAmount, 2),
+            totalCCAmount: preciseRound(totalCCAmount, 2),
+            discountAmount: preciseRound(effectiveDiscount, 2),
+            roundOffAmount: preciseRound(roundOffAmount, 2)
+        };
+    };
+
+    // Replace the handleDiscountPercentageChange function
+    const handleDiscountPercentageChange = (e) => {
+        const value = parseFloat(e.target.value) || 0;
+
+        // Validate percentage range
+        const validatedValue = Math.min(Math.max(value, 0), 100);
+
+        // Calculate discount amount based on subtotal
+        const subTotal = calculateTotal().subTotal;
+        const discountAmount = preciseMultiply(subTotal, preciseDivide(validatedValue, 100));
+
+        setFormData({
+            ...formData,
+            discountPercentage: validatedValue,
+            discountAmount: preciseRound(discountAmount, 2)
+        });
+    };
+
+    // Replace the handleDiscountAmountChange function
+    const handleDiscountAmountChange = (e) => {
+        const value = parseFloat(e.target.value) || 0;
+        const subTotal = calculateTotal().subTotal;
+
+        // Validate discount amount doesn't exceed subtotal
+        const validatedValue = Math.min(Math.max(value, 0), subTotal);
+
+        // Calculate discount percentage
+        const discountPercentage = subTotal > 0 ?
+            preciseMultiply(preciseDivide(validatedValue, subTotal), 100) : 0;
+
+        setFormData({
+            ...formData,
+            discountAmount: validatedValue,
+            discountPercentage: preciseRound(discountPercentage, 2)
+        });
+    };
+
+    // Update the updateItemField function to use precise calculations
+    const updateItemField = (index, field, value) => {
+        const updatedItems = [...formData.items];
+        updatedItems[index][field] = value;
+
+        if (field === 'quantity' || field === 'puPrice') {
+            const quantity = parseFloat(updatedItems[index].quantity) || 0;
+            const puPrice = parseFloat(updatedItems[index].puPrice) || 0;
+            updatedItems[index].amount = preciseRound(preciseMultiply(quantity, puPrice), 2);
+        }
+
+        setFormData(prev => ({
+            ...prev,
+            items: updatedItems
+        }));
+
+        // Recalculate discounts if they have values
+        if (formData.discountPercentage || formData.discountAmount) {
+            const subTotal = calculateTotal(updatedItems).subTotal;
+
+            if (formData.discountPercentage) {
+                const discountAmount = preciseMultiply(subTotal, preciseDivide(formData.discountPercentage, 100));
+                setFormData(prev => ({
+                    ...prev,
+                    discountAmount: preciseRound(discountAmount, 2)
+                }));
+            } else if (formData.discountAmount) {
+                const discountPercentage = subTotal > 0 ?
+                    preciseMultiply(preciseDivide(formData.discountAmount, subTotal), 100) : 0;
+                setFormData(prev => ({
+                    ...prev,
+                    discountPercentage: preciseRound(discountPercentage, 2)
+                }));
+            }
+        }
+    };
 
     const fetchLastTransactions = async (itemId) => {
         if (!formData.accountId) {
@@ -882,6 +969,14 @@ const updateItemField = (index, field, value) => {
         }
     };
 
+    useEffect(() => {
+        return () => {
+            // Reset search memory when component unmounts
+            setLastSearchQuery('');
+            setShouldShowLastSearchResults(false);
+        };
+    }, []);
+
     const handleSubmit = async (e, print = false) => {
         e.preventDefault();
         setIsSaving(true);
@@ -1005,6 +1100,75 @@ const updateItemField = (index, field, value) => {
             }
         }
     };
+
+    // Memoized dropdown component
+    const ItemDropdown = React.useMemo(() => {
+        if (!showItemDropdown) return null;
+
+        const itemsToShow = memoizedFilteredItems;
+
+        // Determine what message to show
+        let message = null;
+        if (itemsToShow.length === 0) {
+            if (shouldShowLastSearchResults && lastSearchQuery) {
+                message = `No items found matching "${lastSearchQuery}"`;
+            } else if (searchQuery) {
+                message = `No items found matching "${searchQuery}"`;
+            } else {
+                message = "No items available";
+            }
+        }
+
+        return (
+            <div
+                id="dropdownMenu"
+                className="dropdown-menu show"
+                style={{
+                    maxHeight: '280px',
+                    height: '280px',
+                    overflow: 'hidden',
+                    position: 'absolute',
+                    width: '100%',
+                    zIndex: 1000,
+                    border: '1px solid #ddd',
+                    borderRadius: '4px'
+                }}
+                ref={itemDropdownRef}
+            >
+                <div className="dropdown-header" style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(7, 1fr)',
+                    alignItems: 'center',
+                    padding: '0 10px',
+                    height: '40px',
+                    background: '#f0f0f0',
+                    fontWeight: 'bold',
+                    borderBottom: '1px solid #dee2e6'
+                }}>
+                    <div><strong>#</strong></div>
+                    <div><strong>HSN</strong></div>
+                    <div><strong>Description</strong></div>
+                    <div><strong>Category</strong></div>
+                    <div><strong>Qty</strong></div>
+                    <div><strong>Unit</strong></div>
+                    <div><strong>Rate</strong></div>
+                </div>
+
+                {itemsToShow.length > 0 ? (
+                    <VirtualizedItemList
+                        items={itemsToShow}
+                        onItemClick={addItemToBill}
+                        searchRef={itemSearchRef}
+                    />
+                ) : (
+                    <div className="text-center py-3 text-muted">
+                        {message}
+                    </div>
+                )}
+            </div>
+        );
+    }, [showItemDropdown, memoizedFilteredItems, searchQuery, lastSearchQuery, shouldShowLastSearchResults]);
+
 
     if (isLoading) {
         return (
@@ -1553,18 +1717,11 @@ const updateItemField = (index, field, value) => {
                                     type="text"
                                     id="itemSearch"
                                     className="form-control"
-                                    placeholder="Search for an item"
+                                    placeholder="Search item (Press F6 to create new item)"
                                     autoComplete='off'
-                                    onChange={(e) => {
-                                        handleItemSearch(e);
-                                        setShowItemDropdown(true);
-                                    }}
-                                    onFocus={() => {
-                                        setShowItemDropdown(true);
-                                        document.querySelectorAll('.dropdown-item').forEach(item => {
-                                            item.classList.remove('active');
-                                        });
-                                    }}
+                                    value={searchQuery}
+                                    onChange={handleItemSearch}
+                                    onFocus={handleSearchFocus}
                                     ref={itemSearchRef}
                                     onKeyDown={(e) => {
                                         if (e.key === 'ArrowDown') {
@@ -1575,21 +1732,16 @@ const updateItemField = (index, field, value) => {
                                                 firstItem.focus();
                                             }
                                         } else if (e.key === 'Enter') {
-                                            // Always prevent default to stop form submission
                                             e.preventDefault();
-
-                                            // Handle adding item if one is selected
                                             const activeItem = document.querySelector('.dropdown-item.active');
                                             if (activeItem) {
                                                 const index = parseInt(activeItem.getAttribute('data-index'));
-                                                const filteredItem = filteredItems.length > 0 ? filteredItems[index] : allItems[index];
-                                                if (filteredItem) {
-                                                    addItemToBill(filteredItem);
+                                                const itemToAdd = memoizedFilteredItems[index];
+                                                if (itemToAdd) {
+                                                    addItemToBill(itemToAdd);
                                                 }
-                                            }
-                                            // Move to discount if search is empty AND there are items
-                                            else if (!e.target.value && items.length > 0) {
-                                                setShowItemDropdown(false); // Hide dropdown first
+                                            } else if (!searchQuery && items.length > 0) {
+                                                setShowItemDropdown(false);
                                                 setTimeout(() => {
                                                     document.getElementById('discountPercentage')?.focus();
                                                 }, 0);
@@ -1597,178 +1749,7 @@ const updateItemField = (index, field, value) => {
                                         }
                                     }}
                                 />
-                                {showItemDropdown && (
-                                    <div
-                                        id="dropdownMenu"
-                                        className="dropdown-menu show"
-                                        style={{
-                                            maxHeight: '280px',
-                                            height: '280px',
-                                            overflowY: 'auto',
-                                            position: 'absolute',
-                                            width: '100%',
-                                            zIndex: 1000,
-                                            border: '1px solid #ddd',
-                                            borderRadius: '4px'
-                                        }}
-                                        ref={itemDropdownRef}
-                                    >
-                                        <div className="dropdown-header" style={{
-                                            display: 'grid',
-                                            gridTemplateColumns: 'repeat(7, 1fr)',
-                                            alignItems: 'center',
-                                            padding: '0 10px',
-                                            height: '40px',
-                                            background: '#f0f0f0',
-                                            fontWeight: 'bold',
-                                            borderBottom: '1px solid #dee2e6'
-                                        }}>
-                                            <div><strong>#</strong></div>
-                                            <div><strong>HSN</strong></div>
-                                            <div><strong>Description</strong></div>
-                                            <div><strong>Category</strong></div>
-                                            <div><strong>Qty</strong></div>
-                                            <div><strong>Unit</strong></div>
-                                            <div><strong>Rate</strong></div>
-                                        </div>
-
-                                        {/* Show items or no items message */}
-                                        {filteredItems.length > 0 ? (
-                                            filteredItems
-                                                .sort((a, b) => a.name.localeCompare(b.name))
-                                                .map((item, index) => (
-                                                    <div
-                                                        key={index}
-                                                        data-index={index}
-                                                        className={`dropdown-item ${item.vatStatus === 'vatable' ? 'vatable' : 'vatExempt'} expiry-${calculateExpiryStatus(item)}`}
-                                                        style={{
-                                                            height: '40px',
-                                                            display: 'grid',
-                                                            gridTemplateColumns: 'repeat(7, 1fr)',
-                                                            alignItems: 'center',
-                                                            padding: '0 10px',
-                                                            borderBottom: '1px solid #eee',
-                                                            cursor: 'pointer'
-                                                        }}
-                                                        onClick={() => addItemToBill(item)}
-                                                        tabIndex={0}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                addItemToBill(item);
-                                                            } else if (e.key === 'ArrowDown') {
-                                                                e.preventDefault();
-                                                                const nextItem = e.target.nextElementSibling;
-                                                                if (nextItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    nextItem.classList.add('active');
-                                                                    nextItem.focus();
-                                                                }
-                                                            } else if (e.key === 'ArrowUp') {
-                                                                e.preventDefault();
-                                                                const prevItem = e.target.previousElementSibling;
-                                                                if (prevItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    prevItem.classList.add('active');
-                                                                    prevItem.focus();
-                                                                } else {
-                                                                    itemSearchRef.current.focus();
-                                                                }
-                                                            }
-                                                        }}
-                                                        onFocus={(e) => {
-                                                            document.querySelectorAll('.dropdown-item').forEach(item => {
-                                                                item.classList.remove('active');
-                                                            });
-                                                            e.target.classList.add('active');
-                                                        }}
-                                                    >
-                                                        <div>{item.uniqueNumber || 'N/A'}</div>
-                                                        <div>{item.hscode || 'N/A'}</div>
-                                                        <div className="dropdown-items-name">{item.name}</div>
-                                                        <div>{item.category?.name || 'No Category'}</div>
-                                                        <div>{item.stock || 0}</div>
-                                                        <div>{item.unit?.name || ''}</div>
-                                                        <div>Rs.{item.latestPuPrice || 0}</div>
-                                                    </div>
-                                                ))
-                                        ) : itemSearchRef.current?.value ? (
-                                            <div className="text-center py-3 text-muted">
-                                                No items found matching "{itemSearchRef.current.value}"
-                                            </div>
-                                        ) : allItems.length > 0 ? (
-                                            allItems
-                                                // Filter items based on VAT selection
-                                                .filter(item => {
-                                                    if (formData.isVatExempt === 'all') return true;
-                                                    if (formData.isVatExempt === 'false') return item.vatStatus === 'vatable';
-                                                    if (formData.isVatExempt === 'true') return item.vatStatus === 'vatExempt';
-                                                    return true;
-                                                })
-                                                .sort((a, b) => a.name.localeCompare(b.name))
-                                                .map((item, index) => (
-                                                    <div
-                                                        key={index}
-                                                        data-index={index}
-                                                        className={`dropdown-item ${item.vatStatus === 'vatable' ? 'vatable' : 'vatExempt'}`}
-                                                        style={{
-                                                            height: '40px',
-                                                            display: 'grid',
-                                                            gridTemplateColumns: 'repeat(7, 1fr)',
-                                                            alignItems: 'center',
-                                                            padding: '0 10px',
-                                                            borderBottom: '1px solid #eee',
-                                                            cursor: 'pointer'
-                                                        }}
-                                                        onClick={() => addItemToBill(item)}
-                                                        tabIndex={0}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                addItemToBill(item);
-                                                            } else if (e.key === 'ArrowDown') {
-                                                                e.preventDefault();
-                                                                const nextItem = e.target.nextElementSibling;
-                                                                if (nextItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    nextItem.classList.add('active');
-                                                                    nextItem.focus();
-                                                                }
-                                                            } else if (e.key === 'ArrowUp') {
-                                                                e.preventDefault();
-                                                                const prevItem = e.target.previousElementSibling;
-                                                                if (prevItem) {
-                                                                    e.target.classList.remove('active');
-                                                                    prevItem.classList.add('active');
-                                                                    prevItem.focus();
-                                                                } else {
-                                                                    itemSearchRef.current.focus();
-                                                                }
-                                                            }
-                                                        }}
-                                                        onFocus={(e) => {
-                                                            document.querySelectorAll('.dropdown-item').forEach(item => {
-                                                                item.classList.remove('active');
-                                                            });
-                                                            e.target.classList.add('active');
-                                                        }}
-                                                    >
-                                                        <div>{item.uniqueNumber || 'N/A'}</div>
-                                                        <div>{item.hscode || 'N/A'}</div>
-                                                        <div className="dropdown-items-name">{item.name}</div>
-                                                        <div>{item.category?.name || 'No Category'}</div>
-                                                        <div>{item.stock || 0}</div>
-                                                        <div>{item.unit?.name || ''}</div>
-                                                        <div>Rs.{item.latestPuPrice || 0}</div>
-                                                    </div>
-                                                ))
-                                        ) : (
-                                            <div className="text-center py-3 text-muted">
-                                                No items available
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                                {ItemDropdown}
                             </div>
                         </div>
 

@@ -8,7 +8,7 @@ const WelcomePage = () => {
       <div style={styles.container}>
         <h1 style={styles.heading}>Skyforge</h1>
         <p style={styles.paragraph}>Get started by creating an account or logging in.</p>
-        <Link to="/api/auth/register" className="btn btn-primary" style={styles.button}>
+        <Link to="/auth/register" className="btn btn-primary" style={styles.button}>
           Register
         </Link>
         <Link to="/auth/login" className="btn btn-secondary" style={styles.button}>

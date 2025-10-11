@@ -12,10 +12,12 @@ import ProductModal from './modals/ProductModal';
 import ContactModal from './modals/ContactModal';
 import { Button } from 'react-bootstrap';
 import ChatbotWhatsApp from './ChatbotWhatsApp';
+import PosCashSalesModal from '../sales/PosCashSalesModal';
 
 const DashboardV1 = () => {
     const [showProductModal, setShowProductModal] = useState(false);
     const [showContactsModal, setShowContactsModal] = useState(false);
+    const [showPosModal, setShowPosModal] = useState(false);
     const [showButton, setShowButton] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -47,6 +49,10 @@ const DashboardV1 = () => {
                 e.preventDefault();
                 setShowProductModal(prev => !prev); // Toggle modal visibility
             }
+            if (e.key === 'F10') {
+                e.preventDefault();
+                setShowPosModal(true);
+            }
         };
 
         window.addEventListener('keydown', handleKeyDown);
@@ -70,6 +76,16 @@ const DashboardV1 = () => {
         };
     }, []);
 
+    const handleSaleComplete = (saleData) => {
+        console.log('Sale completed:', saleData);
+        // You can update dashboard stats or show notification here
+        // For example, refresh your SalesChart data
+    };
+
+    const handlePosSaleClick = () => {
+        setShowPosModal(true);
+    };
+
 
     return (
         <>
@@ -77,13 +93,22 @@ const DashboardV1 = () => {
                 <Header />
             </div>
             {showButton && (
-                <button
-                    className="btn btn-primary"
-                    onClick={() => setShowProductModal(true)}
-                >
-                    View Products (F9)
-                </button>
+                <div style={{ position: 'fixed', top: '100px', right: '20px', zIndex: 1000 }}>
+                    <button
+                        className="btn btn-primary me-2"
+                        onClick={() => setShowProductModal(true)}
+                    >
+                        View Products (F9)
+                    </button>
+                    <button
+                        className="btn btn-success"
+                        onClick={() => setShowPosModal(true)}
+                    >
+                        Open POS (F10)
+                    </button>
+                </div>
             )}
+
 
             <div>
                 {showButton && (
@@ -109,7 +134,7 @@ const DashboardV1 = () => {
                             </div>
 
                             <div className="col-lg-5 connectedSortable">
-                                <QuickActions />
+                                <QuickActions onPosSaleClick={handlePosSaleClick}/>
                             </div>
                         </div>
                     </div>
@@ -120,6 +145,13 @@ const DashboardV1 = () => {
             </a> */}
 
             {/* <ChatbotWhatsApp phone="9779843714188" /> */}
+
+            {/* POS Modal */}
+            <PosCashSalesModal
+                show={showPosModal}
+                onClose={() => setShowPosModal(false)}
+                onSaleComplete={handleSaleComplete}
+            />
 
             {/* Product modal */}
             {showProductModal && (

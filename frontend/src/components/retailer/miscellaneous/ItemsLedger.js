@@ -152,7 +152,7 @@ const ItemsLedger = () => {
             selectedItem,
             ledgerData,
             searchTerm,
-            typeFilter
+            typeFilter,
         };
 
         setDraftSave({
@@ -358,7 +358,7 @@ const ItemsLedger = () => {
                 <td class="nowrap">${entry.qtyOut || '-'}</td>
                 <td class="nowrap">${entry.bonus || 0}</td>
                 <td class="nowrap">${entry.unit || ''}</td>
-                <td class="nowrap">${entry.price || ''}</td>
+                <td class="nowrap">${Math.round(entry.price || '') * 100 / 100}</td>
                 <td class="nowrap">${entry.balance?.toFixed(2)}</td>
             </tr>
             `;
@@ -683,7 +683,7 @@ const ItemsLedger = () => {
                                                 <td>{entry.qtyOut || '-'}</td>
                                                 <td>{entry.bonus || 0}</td>
                                                 <td>{entry.unit || ''}</td>
-                                                <td>{entry.price || ''}</td>
+                                                <td>{Math.round(entry.price || '') * 100 / 100}</td>
                                                 <td>{entry.balance?.toFixed(2)}</td>
                                             </tr>
                                         ))}

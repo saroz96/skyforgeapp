@@ -1,4 +1,6 @@
 const express = require('express');
+// const cacheService = require('./Redis/cache')
+// const { connectRedis } = require('./Redis/redisClient')
 const mongoose = require('mongoose');
 require('dotenv').config();
 const bodyParser = require('body-parser');
@@ -18,6 +20,7 @@ const app = express();
 // Import routes
 const userRoutes = require('./routes/users');
 const companyRoutes = require('./routes/company');
+const fiscalYearRoutes = require('./routes/fiscalYear');
 const itemRoutes = require('./routes/retailer/items');
 const categoryRoutes = require('./routes/retailer/category');
 const itemsCompanyRoutes = require('./routes/retailer/itemsCompany');
@@ -43,6 +46,8 @@ const transactionRoutes = require('./routes/retailer/transaction');
 const networkStatusRoutes = require('./routes/networkStatus');
 const invoiceWiseProfitLossRoutes = require('./routes/retailer/profitAnalysis');
 const debitNoteRoutes = require('./routes/retailer/debitNote');
+
+const backupRoutes = require('./routes/backupRoutes');
 
 // Initialize Passport
 initializePassport(passport);
@@ -120,6 +125,7 @@ app.use(express.static(path.join(__dirname, 'frontend/build')));
 // Routes
 app.use('/api/auth', userRoutes);
 app.use('/api', companyRoutes);
+app.use('/api', fiscalYearRoutes);
 app.use('/api', networkStatusRoutes);
 
 // Retailer routes
@@ -148,6 +154,8 @@ app.use('/api/retailer', transactionRoutes)
 app.use('/api/retailer', invoiceWiseProfitLossRoutes)
 app.use('/api/retailer', debitNoteRoutes)
 
+app.use('/api/backup', backupRoutes);
+
 
 // Only handle non-API routes with React
 app.get(/^(?!\/api).*/, (req, res) => {
@@ -157,6 +165,7 @@ app.get(/^(?!\/api).*/, (req, res) => {
 app.get('/', (req, res) => {
     res.send('Backend is running');
 });
+
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
