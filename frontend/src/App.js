@@ -106,6 +106,7 @@ import DebitNoteRegister from './components/retailer/debitNote/List';
 import ExistingFiscalYears from './components/fiscalYear/ExistingFiscalYears';
 import ChangeNewFiscalYear from './components/fiscalYear/ChangeNewFiscalYear';
 import SplitCompany from './components/company/SplitCompany';
+import DayWiseAgeing from './components/retailer/ageingReport/DayWiseAgeing';
 
 function AppContent() {
   const { currentUser } = useAuth();
@@ -161,7 +162,7 @@ function AppContent() {
               </ProtectedRoute>
             }
             />
-              <Route path="/split/company" element={
+            <Route path="/split/company" element={
               <ProtectedRoute>
                 <SplitCompany user={!currentUser} />
               </ProtectedRoute>
@@ -741,6 +742,14 @@ function AppContent() {
               element={
                 <ProtectedRoute>
                   <AgeingReportAllAccounts />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/retailer/day-count-aging"
+              element={
+                <ProtectedRoute>
+                  <DayWiseAgeing />
                 </ProtectedRoute>
               }
             />

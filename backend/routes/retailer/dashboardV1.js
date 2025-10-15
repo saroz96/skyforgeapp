@@ -171,28 +171,48 @@ router.get('/retailerDashboard/indexv1', isLoggedIn, ensureAuthenticated, ensure
             })
         ]);
 
+        // // Calculate cash balance
+        // let cashBalance = 0;
+        // if (cashAccount) {
+        //     const cashTransactions = await Transaction.find({
+        //         account: cashAccount._id,
+        //         date: { $lte: currentFiscalYear.endDate }
+        //     });
+
+        //     cashTransactions.forEach(txn => {
+        //         cashBalance += (txn.debit || 0) - (txn.credit || 0);
+        //     });
+
+        //     const openingBalanceEntry = cashAccount.openingBalanceByFiscalYear.find(
+        //         entry => entry.fiscalYear.equals(currentFiscalYear._id)
+        //     );
+
+        //     if (openingBalanceEntry) {
+        //         cashBalance += openingBalanceEntry.type === 'Dr'
+        //             ? openingBalanceEntry.amount
+        //             : -openingBalanceEntry.amount;
+        //     }
+        // }
+
         // Calculate cash balance
-        let cashBalance = 0;
-        if (cashAccount) {
-            const cashTransactions = await Transaction.find({
-                account: cashAccount._id,
-                date: { $lte: currentFiscalYear.endDate }
-            });
+let cashBalance = 0;
+if (cashAccount) {
+    const cashTransactions = await Transaction.find({
+        account: cashAccount._id,
+        date: { $lte: currentFiscalYear.endDate }
+    });
 
-            cashTransactions.forEach(txn => {
-                cashBalance += (txn.debit || 0) - (txn.credit || 0);
-            });
+    cashTransactions.forEach(txn => {
+        cashBalance += (txn.debit || 0) - (txn.credit || 0);
+    });
 
-            const openingBalanceEntry = cashAccount.openingBalanceByFiscalYear.find(
-                entry => entry.fiscalYear.equals(currentFiscalYear._id)
-            );
-
-            if (openingBalanceEntry) {
-                cashBalance += openingBalanceEntry.type === 'Dr'
-                    ? openingBalanceEntry.amount
-                    : -openingBalanceEntry.amount;
-            }
-        }
+    // Use initialOpeningBalance instead of openingBalanceByFiscalYear
+    if (cashAccount.initialOpeningBalance) {
+        cashBalance += cashAccount.initialOpeningBalance.type === 'Dr'
+            ? cashAccount.initialOpeningBalance.amount
+            : -cashAccount.initialOpeningBalance.amount;
+    }
+}
 
         // Calculate bank balances
         let bankBalance = 0;

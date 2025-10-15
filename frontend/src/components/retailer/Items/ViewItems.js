@@ -44,41 +44,91 @@ const ViewItems = () => {
         withCredentials: true,
     });
 
+    // useEffect(() => {
+    //     const fetchItemData = async () => {
+    //         try {
+    //             // First try to get the item data which might include fiscal year info
+    //             const itemResponse = await api.get(`/api/retailer/items/${id}`);
+    //             if (!itemResponse.data || !itemResponse.data.data) {
+    //                 throw new Error('Item data not found in response');
+    //             }
+
+    //             const { data: itemData } = itemResponse.data;
+
+    //             // Try to get fiscal year from the item data first
+    //             let fiscalYear = itemData.item.fiscalYear;
+
+    //             // Find the opening stock data for the current fiscal year
+    //             const currentOpeningStock = itemData.item.openingStockByFiscalYear?.find(
+    //                 stock => stock.fiscalYear &&
+    //                     (stock.fiscalYear._id?.toString() === fiscalYear?._id?.toString() ||
+    //                         stock.fiscalYear.toString() === fiscalYear?._id?.toString())
+    //             );
+
+    //             const processedItem = {
+    //                 ...itemData.item,
+    //                 name: itemData.item.name || 'N/A',
+    //                 hscode: itemData.item.hscode || 'N/A',
+    //                 vatStatus: itemData.item.vatStatus || 'N/A',
+    //                 status: itemData.item.status || 'active',
+    //                 currentOpeningStock: currentOpeningStock || {
+    //                     openingStock: 0,
+    //                     openingStockValue: '0.00',
+    //                     salesPrice: 0,
+    //                     purchasePrice: '0.00'
+    //                 },
+    //                 stockEntries: itemData.stockEntries || [],
+    //                 printPreferences: itemData.printPreferences || {
+    //                     labelWidth: 70,
+    //                     labelHeight: 40,
+    //                     labelsPerRow: 3,
+    //                     barcodeType: 'code128',
+    //                     defaultQuantity: 1
+    //                 }
+    //             };
+
+    //             setItem(processedItem);
+    //             setPrintSettings(prev => ({
+    //                 ...prev,
+    //                 ...processedItem.printPreferences
+    //             }));
+    //         } catch (err) {
+    //             setError(err.message || 'Failed to fetch item details');
+    //             console.error('Fetch error:', err);
+    //         } finally {
+    //             setLoading(false);
+    //         }
+    //     };
+
+    //     fetchItemData();
+    // }, [id]);
+
     useEffect(() => {
         const fetchItemData = async () => {
             try {
-                // First try to get the item data which might include fiscal year info
                 const itemResponse = await api.get(`/api/retailer/items/${id}`);
                 if (!itemResponse.data || !itemResponse.data.data) {
                     throw new Error('Item data not found in response');
                 }
 
-                const { data: itemData } = itemResponse.data;
+                const { data: responseData } = itemResponse.data;
+                const { item, stockInfo } = responseData;
 
-                // Try to get fiscal year from the item data first
-                let fiscalYear = itemData.item.fiscalYear;
-
-                // Find the opening stock data for the current fiscal year
-                const currentOpeningStock = itemData.item.openingStockByFiscalYear?.find(
-                    stock => stock.fiscalYear &&
-                        (stock.fiscalYear._id?.toString() === fiscalYear?._id?.toString() ||
-                            stock.fiscalYear.toString() === fiscalYear?._id?.toString())
-                );
-
+                // Use the already-processed stockInfo from the API
                 const processedItem = {
-                    ...itemData.item,
-                    name: itemData.item.name || 'N/A',
-                    hscode: itemData.item.hscode || 'N/A',
-                    vatStatus: itemData.item.vatStatus || 'N/A',
-                    status: itemData.item.status || 'active',
-                    currentOpeningStock: currentOpeningStock || {
-                        openingStock: 0,
-                        openingStockBalance: '0.00',
-                        salesPrice: 0,
-                        purchasePrice: '0.00'
+                    ...item,
+                    name: item.name || 'N/A',
+                    hscode: item.hscode || 'N/A',
+                    vatStatus: item.vatStatus || 'N/A',
+                    status: item.status || 'active',
+                    currentOpeningStock: {
+                        openingStock: stockInfo.openingStock || 0,
+                        openingStockValue: stockInfo.openingStockValue || '0.00',
+                        salesPrice: stockInfo.salesPrice || 0,
+                        purchasePrice: stockInfo.purchasePrice.toFixed(2) || '0.00'
                     },
-                    stockEntries: itemData.stockEntries || [],
-                    printPreferences: itemData.printPreferences || {
+                    stockEntries: item.stockEntries || [],
+                    printPreferences: responseData.printPreferences || {
                         labelWidth: 70,
                         labelHeight: 40,
                         labelsPerRow: 3,
@@ -102,6 +152,7 @@ const ViewItems = () => {
 
         fetchItemData();
     }, [id]);
+
 
     const toggleItemStatus = async () => {
         try {
@@ -279,7 +330,7 @@ const ViewItems = () => {
                                     <strong>Opening Stock:</strong> {item.currentOpeningStock?.openingStock || 0}
                                 </ListGroup.Item>
                                 <ListGroup.Item>
-                                    <strong>Opening Stock Value:</strong> {item.currentOpeningStock?.openingStockBalance || '0.00'}
+                                    <strong>Opening Stock Value:</strong> {item.currentOpeningStock?.openingStockValue || '0.00'}
                                 </ListGroup.Item>
                                 <ListGroup.Item>
                                     <strong>Re-Order Level:</strong> {item.reorderLevel || 'N/A'}

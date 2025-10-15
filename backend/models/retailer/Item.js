@@ -181,12 +181,12 @@ const itemSchema = new mongoose.Schema({
             type: Number,
             default: 0
         },
-        openingStockBalance: {
-            type: String,
+        openingStockValue: {
+            type: Number,
             default: 0
         },
         purchasePrice: {
-            type: String,
+            type: Number,
             default: 0
         },
         salesPrice: {
@@ -207,10 +207,18 @@ const itemSchema = new mongoose.Schema({
             type: Number,
             default: 0
         },
-        openingStockValue: {
-            type: String,
+        closingStockValue: {
+            type: Number,
             default: 0
         },
+        purchasePrice: {
+            type: Number,
+            default: 0
+        },
+        salesPrice: {
+            type: Number,
+            default: 0
+        }
     }],
     openingStockByFiscalYear: [{
         fiscalYear: {
@@ -221,12 +229,12 @@ const itemSchema = new mongoose.Schema({
             type: Number,
             default: 0
         },
-        openingStockBalance: {
-            type: String,
+        openingStockValue: {
+            type: Number,
             default: 0
         },
         purchasePrice: {
-            type: String,
+            type: Number,
             default: 0
         },
         salesPrice: {

@@ -21,6 +21,7 @@ const Category = require('../models/retailer/Category');
 const MainUnit = require('../models/retailer/MainUnit');
 const Unit = require('../models/retailer/Unit');
 const User = require('../models/User');
+const Composition = require('../models/retailer/Composition');
 
 let progress = 0; // 0 to 100
 
@@ -272,539 +273,6 @@ router.get('/change-fiscal-year', isLoggedIn, ensureAuthenticated, ensureCompany
 });
 
 
-// router.get('/change-fiscal-year-stream', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
-//     if (req.tradeType !== 'retailer') {
-//         res.write(`data: ${JSON.stringify({ type: 'error', message: 'Unauthorized access' })}\n\n`);
-//         return res.end();
-//     }
-
-//     // Set headers for SSE
-//     res.writeHead(200, {
-//         'Content-Type': 'text/event-stream',
-//         'Cache-Control': 'no-cache',
-//         'Connection': 'keep-alive',
-//     });
-
-//     // Function to send events
-//     const sendEvent = (type, data) => {
-//         res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
-//     };
-
-//     const session = await mongoose.startSession();
-//     let transactionCommitted = false;
-//     let transactionAborted = false;
-
-//     // Helper function to safely abort transaction
-//     const safeAbortTransaction = async () => {
-//         if (!transactionCommitted && !transactionAborted && session.inTransaction()) {
-//             try {
-//                 await session.abortTransaction();
-//                 transactionAborted = true;
-//             } catch (abortError) {
-//                 // Ignore errors when aborting already aborted transaction
-//                 if (!abortError.message.includes('abortTransaction twice')) {
-//                     console.error('Error aborting transaction:', abortError);
-//                 }
-//             }
-//         }
-//     };
-
-//     try {
-//         // Start transaction with extended timeout and retry options
-//         const transactionOptions = {
-//             readConcern: { level: 'snapshot' },
-//             writeConcern: { w: 'majority' },
-//             maxTimeMS: 600000, // 10 minute timeout
-//             retryWrites: true
-//         };
-
-//         await session.withTransaction(async () => {
-//             const companyId = req.session.currentCompany;
-//             const currentFiscalYear = req.session.currentFiscalYear.id;
-
-//             // Get parameters from query string
-//             const { startDateEnglish, endDateEnglish, startDateNepali, endDateNepali, dateFormat } = req.query;
-
-//             let startDate, endDate;
-//             if (dateFormat === 'nepali') {
-//                 startDate = startDateNepali;
-//                 endDate = endDateNepali;
-//             } else if (dateFormat === 'english') {
-//                 startDate = startDateEnglish;
-//                 endDate = endDateEnglish;
-//             } else {
-//                 sendEvent('error', { message: 'Invalid date format' });
-//                 throw new Error('Invalid date format');
-//             }
-
-//             if (!endDate) {
-//                 endDate = new Date(startDate);
-//                 endDate.setFullYear(endDate.getFullYear() + 1);
-//                 endDate.setDate(endDate.getDate() - 1);
-//             }
-
-//             const startDateObject = new Date(startDate);
-//             const endDateObject = new Date(endDate);
-//             const startYear = startDateObject.getFullYear();
-//             const endYear = endDateObject.getFullYear();
-//             const fiscalYearName = `${startYear}/${endYear.toString().slice(-2)}`;
-
-//             // Step 1: Create fiscal year
-//             sendEvent('log', { message: `Creating new fiscal year ${fiscalYearName}...` });
-//             sendEvent('progress', { value: 10 });
-
-//             const existingFiscalYear = await FiscalYear.findOne({
-//                 name: fiscalYearName,
-//                 company: companyId
-//             }).session(session);
-
-//             if (existingFiscalYear) {
-//                 sendEvent('error', { message: `Fiscal Year ${fiscalYearName} already exists.` });
-//                 throw new Error('Fiscal year already exists');
-//             }
-
-//             // Process in batches to avoid transaction timeouts
-//             const processInBatches = async (items, processFn, batchSize = 50) => {
-//                 for (let i = 0; i < items.length; i += batchSize) {
-//                     const batch = items.slice(i, i + batchSize);
-//                     await Promise.all(batch.map(item => processFn(item)));
-
-//                     // Send progress updates
-//                     const progress = 33 + (i / items.length * 33);
-//                     sendEvent('progress', { value: Math.min(progress, 66) });
-//                 }
-//             };
-
-//             const newFiscalYear = (await FiscalYear.create([{
-//                 name: fiscalYearName,
-//                 startDate: startDateObject,
-//                 endDate: endDateObject,
-//                 dateFormat,
-//                 company: companyId
-//             }], { session }))[0];
-
-//             sendEvent('log', { message: `Created new fiscal year: ${fiscalYearName}` });
-//             sendEvent('progress', { value: 33 });
-
-//             // Step 1.5: Clone settings to new fiscal year - FIXED DUPLICATE KEY ISSUE
-//             sendEvent('log', { message: 'Cloning settings to new fiscal year...' });
-
-//             // Check if settings already exist for this user and company in new fiscal year
-//             const existingSettings = await Settings.findOne({
-//                 company: companyId,
-//                 fiscalYear: newFiscalYear._id,
-//                 userId: req.user.id
-//             }).session(session);
-
-//             if (existingSettings) {
-//                 sendEvent('log', { message: 'Settings already exist for new fiscal year, skipping creation' });
-//             } else {
-//                 const currentSettings = await Settings.findOne({
-//                     company: companyId,
-//                     fiscalYear: currentFiscalYear,
-//                     userId: req.user.id
-//                 }).session(session);
-
-//                 if (currentSettings) {
-//                     // Create new settings with unique _id and proper fiscal year reference
-//                     const newSettingsData = {
-//                         ...currentSettings.toObject(),
-//                         _id: new mongoose.Types.ObjectId(), // Generate new unique ID
-//                         fiscalYear: newFiscalYear._id,
-//                         createdAt: new Date(),
-//                         updatedAt: new Date()
-//                     };
-//                     // Remove any existing _id to ensure new one is used
-//                     delete newSettingsData._id;
-
-//                     await Settings.create([newSettingsData], { session });
-//                     sendEvent('log', { message: 'Settings cloned successfully' });
-//                 } else {
-//                     // Create default settings
-//                     await Settings.create([{
-//                         company: companyId,
-//                         userId: req.user.id,
-//                         fiscalYear: newFiscalYear._id,
-//                         createdAt: new Date(),
-//                         updatedAt: new Date()
-//                     }], { session });
-//                     sendEvent('log', { message: 'Created default settings for new fiscal year' });
-//                 }
-//             }
-
-//             // Step 2: Process items in batches
-//             sendEvent('log', { message: 'Creating items for new fiscal year...' });
-//             const items = await Item.find({
-//                 company: companyId,
-//                 fiscalYear: { $in: [currentFiscalYear] }
-//             }).session(session);
-
-//             await processInBatches(items, async (item) => {
-//                 try {
-//                     // Get ALL transactions that affect stock for this item
-//                     const stockTransactions = await Transaction.find({
-//                         item: item._id,
-//                         company: companyId,
-//                         fiscalYear: currentFiscalYear,
-//                         type: { $in: ['Purc', 'Sale', 'SlRt', 'PrRt', 'StockAdjustment'] }
-//                     }).sort({ date: 1 }).session(session);
-
-//                     // Calculate current stock by processing all transactions
-//                     let currentStock = item.openingStockByFiscalYear?.find(f => f.fiscalYear.equals(currentFiscalYear))?.openingStock || 0;
-//                     let totalPurchases = 0;
-//                     let totalSales = 0;
-//                     let totalPurchaseReturns = 0;
-//                     let totalSalesReturns = 0;
-//                     let totalAdjustments = 0;
-
-//                     for (const transaction of stockTransactions) {
-//                         switch (transaction.type) {
-//                             case 'Purc': // Purchase
-//                                 currentStock += transaction.quantity;
-//                                 totalPurchases += transaction.quantity;
-//                                 break;
-//                             case 'Sale': // Sale
-//                                 currentStock -= transaction.quantity;
-//                                 totalSales += transaction.quantity;
-//                                 break;
-//                             case 'PrRt': // Purchase Return
-//                                 currentStock -= transaction.quantity;
-//                                 totalPurchaseReturns += transaction.quantity;
-//                                 break;
-//                             case 'SlRt': // Sales Return
-//                                 currentStock += transaction.quantity;
-//                                 totalSalesReturns += transaction.quantity;
-//                                 break;
-//                             case 'StockAdjustment': // Stock Adjustment
-//                                 currentStock += transaction.adjustmentQuantity;
-//                                 totalAdjustments += transaction.adjustmentQuantity;
-//                                 break;
-//                         }
-//                     }
-
-//                     // Calculate weighted average purchase price from stockEntries
-//                     let totalQuantityFromEntries = 0;
-//                     let totalPriceFromEntries = 0;
-
-//                     for (const entry of item.stockEntries) {
-//                         if (entry.puPrice && entry.quantity) {
-//                             totalQuantityFromEntries += entry.quantity;
-//                             totalPriceFromEntries += entry.quantity * entry.puPrice;
-//                         }
-//                     }
-
-//                     let purchasePrice = 0;
-//                     if (totalQuantityFromEntries > 0) {
-//                         purchasePrice = totalPriceFromEntries / totalQuantityFromEntries;
-//                     } else {
-//                         // Fallback to transaction-based calculation
-//                         const purchases = await Transaction.find({
-//                             item: item._id,
-//                             company: companyId,
-//                             type: 'Purc',
-//                             fiscalYear: currentFiscalYear
-//                         }).session(session);
-
-//                         let totalQuantity = 0;
-//                         let totalPrice = 0;
-//                         for (let purchase of purchases) {
-//                             totalQuantity += purchase.quantity;
-//                             totalPrice += purchase.quantity * purchase.puPrice;
-//                         }
-//                         purchasePrice = totalQuantity > 0 ? (totalPrice / totalQuantity) : item.puPrice;
-//                     }
-
-//                     const openingStockFromEntries = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
-//                     const openingStock = openingStockFromEntries > 0 ? openingStockFromEntries : currentStock;
-//                     const openingStockBalance = purchasePrice * openingStock;
-
-//                     sendEvent('log', {
-//                         message: `Item ${item.name} - ` +
-//                             `Stock from Entries: ${openingStockFromEntries}, ` +
-//                             `Purchases: ${totalPurchases}, ` +
-//                             `Sales: ${totalSales}, ` +
-//                             `Purchase Returns: ${totalPurchaseReturns}, ` +
-//                             `Sales Returns: ${totalSalesReturns}, ` +
-//                             `Adjustments: ${totalAdjustments},` +
-//                             `Purchase Price: ${purchasePrice} (from ${totalQuantityFromEntries > 0 ? 'stock entries' : 'transactions'})`
-//                     });
-
-//                     if (!item.fiscalYear.includes(newFiscalYear._id)) {
-//                         item.fiscalYear.push(newFiscalYear._id);
-//                     }
-
-//                     // Remove existing opening stock entry for this fiscal year if it exists
-//                     item.openingStockByFiscalYear = item.openingStockByFiscalYear.filter(
-//                         f => !f.fiscalYear.equals(newFiscalYear._id)
-//                     );
-
-//                     item.openingStockByFiscalYear.push({
-//                         fiscalYear: newFiscalYear._id,
-//                         openingStock: openingStock,
-//                         openingStockBalance: openingStockBalance,
-//                         purchasePrice: purchasePrice,
-//                         salesPrice: item.price,
-//                     });
-
-//                     // Remove existing closing stock entry for current fiscal year if it exists
-//                     item.closingStockByFiscalYear = item.closingStockByFiscalYear.filter(
-//                         f => !f.fiscalYear.equals(currentFiscalYear)
-//                     );
-
-//                     item.closingStockByFiscalYear.push({
-//                         fiscalYear: currentFiscalYear,
-//                         closingStock: openingStock,
-//                         openingStockValue: openingStockBalance,
-//                     });
-
-//                     item.stock = openingStock;
-//                     item.openingStock = openingStock;
-
-//                     await item.save({ session });
-//                     sendEvent('log', { message: `Created item: ${item.name} with stock: ${item.stock}` });
-//                 } catch (saveError) {
-//                     console.error(`Error processing item ${item.name}:`, saveError);
-//                     throw saveError;
-//                 }
-//             });
-
-//             // Step 3: Process accounts in batches
-//             sendEvent('log', { message: 'Updating accounts for new fiscal year...' });
-//             const accounts = await Account.find({
-//                 company: companyId,
-//                 fiscalYear: { $in: [currentFiscalYear] }
-//             }).session(session);
-
-//             // Define account groups that should have zero opening balance (except cash accounts)
-//             const zeroBalanceGroups = await CompanyGroup.find({
-//                 name: {
-//                     $in: ['Purchase', 'Sale', 'Fixed Assets',
-//                         'Reserves & Surplus',
-//                         'Secured Loans',
-//                         'Securities & Deposits',
-//                         'Stock in hand',
-//                         'Unsecured Loans',
-//                         'Expenses (Direct/Mfg.)',
-//                         'Expenses (Indirect/Admn.)',
-//                         'Income (Direct/Opr.)',
-//                         'Income (Indirect)',
-//                         'Loans & Advances',
-//                         'Provisions/Expenses Payable',
-//                         'Profit & Loss',
-//                         'Current Assets',
-//                     ]
-//                 },
-//                 company: companyId
-//             }).select('_id').session(session);
-
-//             const zeroBalanceGroupIds = zeroBalanceGroups.map(g => g._id);
-
-//             // Get special account group IDs
-//             const [cashInHandGroup, sundryDebtorsGroup, sundryCreditorsGroup] = await Promise.all([
-//                 CompanyGroup.findOne({ name: 'Cash in Hand', company: companyId }).select('_id').session(session),
-//                 CompanyGroup.findOne({ name: 'Sundry Debtors', company: companyId }).select('_id').session(session),
-//                 CompanyGroup.findOne({ name: 'Sundry Creditors', company: companyId }).select('_id').session(session)
-//             ]);
-
-//             const cashInHandGroupId = cashInHandGroup?._id;
-//             const sundryDebtorsGroupId = sundryDebtorsGroup?._id;
-//             const sundryCreditorsGroupId = sundryCreditorsGroup?._id;
-
-//             const processAccountBatch = async (batch) => {
-//                 return Promise.all(batch.map(async (account) => {
-//                     try {
-//                         // Determine account type
-//                         const isCashAccount = account.companyGroups?.equals(cashInHandGroupId) ||
-//                             account.name === 'Cash in Hand';
-//                         const isSundryAccount = account.companyGroups?.equals(sundryDebtorsGroupId) ||
-//                             account.companyGroups?.equals(sundryCreditorsGroupId);
-//                         const isZeroBalanceAccount = account.companyGroups &&
-//                             zeroBalanceGroupIds.some(id => id.equals(account.companyGroups));
-
-//                         // Build transaction query
-//                         let transactionQuery = {
-//                             account: account._id,
-//                             company: companyId,
-//                             fiscalYear: currentFiscalYear,
-//                             type: { $in: ['Purc', 'Sale', 'SlRt', 'PrRt', 'Pymt', 'Rcpt', 'Jrnl', 'DrNt', 'CrNt'] }
-//                         };
-
-//                         if (isSundryAccount) {
-//                             transactionQuery.$or = [
-//                                 { type: { $in: ['Sale', 'Purc', 'SlRt', 'PrRt'] }, paymentMode: { $ne: 'cash' } },
-//                                 { type: { $in: ['Pymt', 'Rcpt', 'Jrnl', 'DrNt', 'CrNt'] } }
-//                             ];
-//                         }
-
-//                         // Get transactions for balance calculation
-//                         const transactions = await Transaction.find(transactionQuery).session(session);
-
-//                         // Calculate new opening balance
-//                         let newOpeningBalance;
-//                         if (isZeroBalanceAccount) {
-//                             newOpeningBalance = {
-//                                 amount: 0,
-//                                 type: 'Dr',
-//                                 fiscalYear: newFiscalYear._id
-//                             };
-//                             sendEvent('log', { message: `Resetting balance to zero for ${account.name} (special account)` });
-//                         } else {
-//                             let runningBalance = account.openingBalance.amount;
-//                             if (account.openingBalance.type === 'Cr') {
-//                                 runningBalance = -runningBalance;
-//                             }
-
-//                             for (const transaction of transactions) {
-//                                 if (transaction.debit > 0) runningBalance += transaction.debit;
-//                                 if (transaction.credit > 0) runningBalance -= transaction.credit;
-//                             }
-
-//                             newOpeningBalance = {
-//                                 amount: Math.abs(runningBalance),
-//                                 type: runningBalance >= 0 ? 'Dr' : 'Cr',
-//                                 fiscalYear: newFiscalYear._id
-//                             };
-//                         }
-
-//                         // Update account for new fiscal year
-//                         if (!account.fiscalYear.includes(newFiscalYear._id)) {
-//                             account.fiscalYear.push(newFiscalYear._id);
-//                         }
-
-//                         // Remove existing opening balance entry for this fiscal year if it exists
-//                         account.openingBalanceByFiscalYear = account.openingBalanceByFiscalYear.filter(
-//                             f => !f.fiscalYear.equals(newFiscalYear._id)
-//                         );
-
-//                         account.openingBalanceByFiscalYear.push({
-//                             fiscalYear: newFiscalYear._id,
-//                             amount: newOpeningBalance.amount,
-//                             type: newOpeningBalance.type,
-//                             date: new Date()
-//                         });
-
-//                         account.openingBalance = {
-//                             fiscalYear: newFiscalYear._id,
-//                             amount: newOpeningBalance.amount,
-//                             type: newOpeningBalance.type
-//                         };
-
-//                         // Remove existing closing balance entry for current fiscal year if it exists
-//                         account.closingBalanceByFiscalYear = account.closingBalanceByFiscalYear.filter(
-//                             f => !f.fiscalYear.equals(currentFiscalYear)
-//                         );
-
-//                         account.closingBalanceByFiscalYear.push({
-//                             fiscalYear: currentFiscalYear,
-//                             amount: newOpeningBalance.amount,
-//                             type: newOpeningBalance.type,
-//                             date: new Date()
-//                         });
-
-//                         await account.save({ session });
-//                         sendEvent('log', {
-//                             message: `Updated account: ${account.name} with new balance: ${newOpeningBalance.amount} ${newOpeningBalance.type}` +
-//                                 (isZeroBalanceAccount ? ' (reset to zero)' : '') +
-//                                 (isCashAccount ? ' (cash account)' : '') +
-//                                 (isSundryAccount ? ' (sundry account)' : '')
-//                         });
-//                     } catch (saveError) {
-//                         console.error(`Error processing account ${account.name}:`, saveError);
-//                         throw saveError;
-//                     }
-//                 }));
-//             };
-
-//             // Process accounts in batches of 50
-//             const BATCH_SIZE = 50;
-//             let accountsProcessed = 0;
-//             const totalAccounts = accounts.length;
-
-//             for (let i = 0; i < accounts.length; i += BATCH_SIZE) {
-//                 const batch = accounts.slice(i, i + BATCH_SIZE);
-//                 await processAccountBatch(batch);
-//                 accountsProcessed += batch.length;
-
-//                 // Update progress
-//                 const progress = 66 + (accountsProcessed / totalAccounts * 34);
-//                 sendEvent('progress', { value: Math.min(progress, 100) });
-//             }
-
-//             sendEvent('log', { message: `Completed updating ${accountsProcessed} accounts` });
-
-//             // Initialize bill counters - Check for existing ones first
-//             sendEvent('log', { message: 'Initializing bill counters...' });
-//             const transactionTypes = [
-//                 'Sales', 'Purchase', 'SalesReturn', 'PurchaseReturn',
-//                 'Payment', 'Receipt', 'Journal', 'DebitNote', 'CreditNote', 'StockAdjustment'
-//             ];
-
-//             for (const transactionType of transactionTypes) {
-//                 const existingCounter = await BillCounter.findOne({
-//                     company: companyId,
-//                     fiscalYear: newFiscalYear._id,
-//                     transactionType
-//                 }).session(session);
-
-//                 if (!existingCounter) {
-//                     await BillCounter.create([{
-//                         company: companyId,
-//                         fiscalYear: newFiscalYear._id,
-//                         transactionType,
-//                         currentBillNumber: 0
-//                     }], { session });
-//                 }
-//             }
-
-//             // Update session
-//             req.session.currentFiscalYear = {
-//                 id: newFiscalYear._id.toString(),
-//                 startDate: newFiscalYear.startDate,
-//                 endDate: newFiscalYear.endDate,
-//                 name: newFiscalYear.name,
-//                 dateFormat: newFiscalYear.dateFormat,
-//                 isActive: true
-//             };
-
-//             // Mark transaction as committed
-//             transactionCommitted = true;
-
-//             sendEvent('progress', { value: 100 });
-//             sendEvent('complete', { message: `Fiscal year ${fiscalYearName} created successfully!` });
-//         }, transactionOptions);
-
-//     } catch (err) {
-//         console.error('Error in fiscal year creation:', err);
-
-//         // Only abort if transaction wasn't committed
-//         await safeAbortTransaction();
-
-//         sendEvent('error', {
-//             message: `Failed to create fiscal year: ${err.message}`,
-//             details: process.env.NODE_ENV === 'development' ? err.stack : undefined
-//         });
-//     } finally {
-//         try {
-//             await session.endSession();
-//         } catch (sessionError) {
-//             console.error('Error ending session:', sessionError);
-//         }
-//         res.end();
-//     }
-
-//     // Handle client disconnect
-//     req.on('close', async () => {
-//         await safeAbortTransaction();
-//         try {
-//             await session.endSession();
-//         } catch (sessionError) {
-//             console.error('Error ending session on close:', sessionError);
-//         }
-//     });
-// });
-
-// Route to get progress
-
 router.get('/change-fiscal-year-stream', ensureAuthenticated, ensureCompanySelected, ensureTradeType, async (req, res) => {
     if (req.tradeType !== 'retailer') {
         res.write(`data: ${JSON.stringify({ type: 'error', message: 'Unauthorized access' })}\n\n`);
@@ -1018,17 +486,21 @@ router.get('/change-fiscal-year-stream', ensureAuthenticated, ensureCompanySelec
                     // Calculate weighted average purchase price from stockEntries
                     let totalQuantityFromEntries = 0;
                     let totalPriceFromEntries = 0;
+                    let totalSalesPriceFromEntries = 0;
 
                     for (const entry of item.stockEntries) {
                         if (entry.puPrice && entry.quantity) {
                             totalQuantityFromEntries += entry.quantity;
                             totalPriceFromEntries += entry.quantity * entry.puPrice;
+                            totalSalesPriceFromEntries += entry.quantity * entry.price;
                         }
                     }
 
                     let purchasePrice = 0;
+                    let salesPrice = 0;
                     if (totalQuantityFromEntries > 0) {
                         purchasePrice = totalPriceFromEntries / totalQuantityFromEntries;
+                        salesPrice = totalSalesPriceFromEntries / totalQuantityFromEntries;
                     } else {
                         // Fallback to transaction-based calculation
                         const purchases = await Transaction.find({
@@ -1045,11 +517,30 @@ router.get('/change-fiscal-year-stream', ensureAuthenticated, ensureCompanySelec
                             totalPrice += purchase.quantity * purchase.puPrice;
                         }
                         purchasePrice = totalQuantity > 0 ? (totalPrice / totalQuantity) : item.puPrice;
+
+                        const salesTransactions = await Transaction.find({
+                            item: item._id,
+                            company: companyId,
+                            type: 'Sale',
+                            fiscalYear: currentFiscalYear
+                        }).session(session);
+
+                        let totalSalesQuantity = 0;
+                        let totalSalesPrice = 0;
+                        for (let sale of salesTransactions) {
+                            if (sale.salesPrice && sale.quantity) {
+                                totalSalesQuantity += sale.quantity;
+                                totalSalesPrice += sale.quantity * sale.salesPrice;
+                            }
+                        }
+                        if (totalSalesQuantity > 0) {
+                            salesPrice = totalSalesPrice / totalSalesQuantity;
+                        }
                     }
 
                     const openingStockFromEntries = item.stockEntries.reduce((sum, entry) => sum + (entry.quantity || 0), 0);
                     const openingStock = openingStockFromEntries > 0 ? openingStockFromEntries : currentStock;
-                    const openingStockBalance = purchasePrice * openingStock;
+                    const openingStockValue = purchasePrice * openingStock;
 
                     sendEvent('log', {
                         message: `Item ${item.name} - ` +
@@ -1074,9 +565,9 @@ router.get('/change-fiscal-year-stream', ensureAuthenticated, ensureCompanySelec
                     item.openingStockByFiscalYear.push({
                         fiscalYear: newFiscalYear._id,
                         openingStock: openingStock,
-                        openingStockBalance: openingStockBalance,
+                        openingStockValue: openingStockValue,
                         purchasePrice: purchasePrice,
-                        salesPrice: item.price,
+                        salesPrice: salesPrice,
                     });
 
                     // Remove existing closing stock entry for current fiscal year if it exists
@@ -1087,7 +578,9 @@ router.get('/change-fiscal-year-stream', ensureAuthenticated, ensureCompanySelec
                     item.closingStockByFiscalYear.push({
                         fiscalYear: currentFiscalYear,
                         closingStock: openingStock,
-                        openingStockValue: openingStockBalance,
+                        closingStockValue: openingStockValue,
+                        purchasePrice: purchasePrice,
+                        salesPrice: salesPrice,
                     });
 
                     item.stock = openingStock;
@@ -1361,8 +854,6 @@ router.get('/progress', (req, res) => {
     res.status(200).json({ progress });
 });
 
-
-// Split company by fiscal year - SSE GET route (FIXED - clone directly from existing data)
 router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, async (req, res) => {
     console.log('Split fiscal year SSE endpoint hit');
 
@@ -1440,6 +931,9 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
             // Step 1: Create new company
             res.write(`data: ${JSON.stringify({ type: 'progress', value: 10, message: 'Creating new company...' })}\n\n`);
+            // Convert the start date to YYYY-MM-DD format
+            const startDateObj = new Date(splitFiscalYear.startDate);
+            const formattedStartDate = startDateObj.toISOString().split('T')[0];
 
             const newCompany = await Company.create([{
                 name: newCompanyName,
@@ -1457,7 +951,8 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 currency: sourceCompany.currency,
                 vatEnabled: sourceCompany.vatEnabled,
                 dateFormat: sourceCompany.dateFormat,
-                createdAt: new Date(),
+                fiscalYearStartDate: formattedStartDate,
+                createdAt: new Date(splitFiscalYear.startDate),
                 updatedAt: new Date()
             }], { session });
 
@@ -1496,7 +991,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 }], { session });
             }
 
-            // NEW STEP: Clone users from source company
+            // Step 4: Clone users from source company
             res.write(`data: ${JSON.stringify({ type: 'progress', value: 21, message: 'Cloning users with roles and permissions...' })}\n\n`);
 
             const sourceUsers = await User.find({
@@ -1537,7 +1032,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                                 await User.findByIdAndUpdate(
                                     existingUser._id,
                                     {
-                                        $addToSet: { company: newCompanyId },
+                                        $set: { company: newCompanyId },
                                         fiscalYear: newFiscalYearId,
                                         updatedAt: new Date()
                                     },
@@ -1598,7 +1093,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                                 await User.findByIdAndUpdate(
                                     existingUser._id,
                                     {
-                                        $addToSet: { company: newCompanyId },
+                                        $set: { company: newCompanyId },
                                         fiscalYear: newFiscalYearId,
                                         updatedAt: new Date()
                                     },
@@ -1663,8 +1158,8 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
             res.write(`data: ${JSON.stringify({ type: 'progress', value: 22, message: 'User cloning completed successfully' })}\n\n`);
 
-            // NEW STEP: Clone company groups from source company
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 22, message: 'Cloning account groups...' })}\n\n`);
+            // Step 5: Clone company groups from source company
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 23, message: 'Cloning account groups...' })}\n\n`);
 
             const sourceCompanyGroups = await CompanyGroup.find({
                 company: sourceCompanyId
@@ -1732,12 +1227,12 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 await Promise.all(companyGroupCreationPromises);
                 companyGroupsProcessed += batch.length;
 
-                const progress = 22 + (companyGroupsProcessed / sourceCompanyGroups.length * 1);
-                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 23), message: `Cloned ${companyGroupsProcessed}/${sourceCompanyGroups.length} account groups...` })}\n\n`);
+                const progress = 23 + (companyGroupsProcessed / sourceCompanyGroups.length * 1);
+                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 24), message: `Cloned ${companyGroupsProcessed}/${sourceCompanyGroups.length} account groups...` })}\n\n`);
             }
 
-            // NEW STEP: Clone categories from source company
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 22, message: 'Cloning categories...' })}\n\n`);
+            // Step 6: Clone categories from source company
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 24, message: 'Cloning categories...' })}\n\n`);
 
             const sourceCategories = await Category.find({
                 company: sourceCompanyId
@@ -1804,12 +1299,12 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 await Promise.all(categoryCreationPromises);
                 categoriesProcessed += batch.length;
 
-                const progress = 22 + (categoriesProcessed / sourceCategories.length * 3);
+                const progress = 24 + (categoriesProcessed / sourceCategories.length * 1);
                 res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 25), message: `Cloned ${categoriesProcessed}/${sourceCategories.length} categories...` })}\n\n`);
             }
 
-            // NEW STEP: Clone itemsCompany from source company
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 23, message: 'Cloning items companies...' })}\n\n`);
+            // Step 7: Clone itemsCompany from source company
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 25, message: 'Cloning items companies...' })}\n\n`);
 
             const sourceItemsCompanies = await itemsCompany.find({
                 company: sourceCompanyId
@@ -1876,13 +1371,12 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 await Promise.all(itemsCompanyCreationPromises);
                 itemsCompaniesProcessed += batch.length;
 
-                const progress = 23 + (itemsCompaniesProcessed / sourceItemsCompanies.length * 2);
-                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 25), message: `Cloned ${itemsCompaniesProcessed}/${sourceItemsCompanies.length} items companies...` })}\n\n`);
+                const progress = 25 + (itemsCompaniesProcessed / sourceItemsCompanies.length * 1);
+                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 26), message: `Cloned ${itemsCompaniesProcessed}/${sourceItemsCompanies.length} items companies...` })}\n\n`);
             }
 
-
-            // NEW STEP: Clone mainUnit from source company
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 24, message: 'Cloning main units...' })}\n\n`);
+            // Step 8: Clone mainUnit from source company
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 26, message: 'Cloning main units...' })}\n\n`);
 
             const sourceMainUnits = await MainUnit.find({
                 company: sourceCompanyId
@@ -1949,12 +1443,12 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 await Promise.all(mainUnitCreationPromises);
                 mainUnitsProcessed += batch.length;
 
-                const progress = 24 + (mainUnitsProcessed / sourceMainUnits.length * 1);
-                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 25), message: `Cloned ${mainUnitsProcessed}/${sourceMainUnits.length} main units...` })}\n\n`);
+                const progress = 26 + (mainUnitsProcessed / sourceMainUnits.length * 1);
+                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 27), message: `Cloned ${mainUnitsProcessed}/${sourceMainUnits.length} main units...` })}\n\n`);
             }
 
-            // NEW STEP: Clone unit from source company
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 24.5, message: 'Cloning units...' })}\n\n`);
+            // Step 9: Clone unit from source company
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 27, message: 'Cloning units...' })}\n\n`);
 
             const sourceUnits = await Unit.find({
                 company: sourceCompanyId
@@ -2021,17 +1515,239 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 await Promise.all(unitCreationPromises);
                 unitsProcessed += batch.length;
 
-                const progress = 24.5 + (unitsProcessed / sourceUnits.length * 0.5);
-                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 25), message: `Cloned ${unitsProcessed}/${sourceUnits.length} units...` })}\n\n`);
+                const progress = 27 + (unitsProcessed / sourceUnits.length * 1);
+                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 28), message: `Cloned ${unitsProcessed}/${sourceUnits.length} units...` })}\n\n`);
             }
 
-            // Step 4: Process items in batches - WITH PROPER STOCK ENTRIES CLONING
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 25, message: 'Cloning items with stock data...' })}\n\n`);
+            // Step 10: Clone compositions from source company
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 28, message: 'Cloning compositions...' })}\n\n`);
+
+            const sourceCompositions = await Composition.find({
+                company: sourceCompanyId
+            }).session(session);
+
+            let compositionsProcessed = 0;
+            const compositionBatchSize = 50;
+
+            // Create composition mapping for item cloning
+            const compositionMap = new Map();
+
+            for (let i = 0; i < sourceCompositions.length; i += compositionBatchSize) {
+                const batch = sourceCompositions.slice(i, i + compositionBatchSize);
+
+                const compositionCreationPromises = batch.map(async (composition) => {
+                    try {
+                        // Check if composition with same name already exists in new company
+                        const existingComposition = await Composition.findOne({
+                            name: composition.name,
+                            company: newCompanyId
+                        }).session(session);
+
+                        let newCompositionId;
+
+                        if (existingComposition) {
+                            // Use existing composition
+                            newCompositionId = existingComposition._id;
+                            console.log(`Composition "${composition.name}" already exists in new company, using existing composition`);
+                        } else {
+                            // Create new composition - let the pre-save hook generate uniqueNumber
+                            const newComposition = await Composition.create([{
+                                name: composition.name,
+                                company: newCompanyId,
+                                // uniqueNumber will be auto-generated by pre-save hook
+                                createdAt: new Date(),
+                                updatedAt: new Date()
+                            }], { session });
+
+                            newCompositionId = newComposition[0]._id;
+                            console.log(`Created new composition: ${composition.name} with uniqueNumber: ${newComposition[0].uniqueNumber} in new company`);
+                        }
+
+                        // Store mapping for item composition reference updates
+                        compositionMap.set(composition._id.toString(), newCompositionId);
+                        return newCompositionId;
+                    } catch (error) {
+                        console.error(`Error cloning composition ${composition.name}:`, error);
+
+                        // If it's a duplicate key error, try to find the existing composition
+                        if (error.code === 11000) {
+                            const existingComposition = await Composition.findOne({
+                                name: composition.name,
+                                company: newCompanyId
+                            }).session(session);
+
+                            if (existingComposition) {
+                                compositionMap.set(composition._id.toString(), existingComposition._id);
+                                return existingComposition._id;
+                            }
+                        }
+                        throw error;
+                    }
+                });
+
+                await Promise.all(compositionCreationPromises);
+                compositionsProcessed += batch.length;
+
+                const progress = 28 + (compositionsProcessed / sourceCompositions.length * 1);
+                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 29), message: `Cloned ${compositionsProcessed}/${sourceCompositions.length} compositions...` })}\n\n`);
+            }
+
+            // // Step 10: Process items in batches - WITH PROPER STOCK ENTRIES CLONING
+            // res.write(`data: ${JSON.stringify({ type: 'progress', value: 28, message: 'Cloning items with stock data...' })}\n\n`);
+
+            // const sourceItems = await Item.find({
+            //     company: sourceCompanyId,
+            //     fiscalYear: splitFiscalYear._id
+            // }).session(session);
+
+            // let itemsProcessed = 0;
+            // const itemBatchSize = 50;
+
+            // for (let i = 0; i < sourceItems.length; i += itemBatchSize) {
+            //     const batch = sourceItems.slice(i, i + itemBatchSize);
+
+            //     const itemCreationPromises = batch.map(async (item) => {
+            //         try {
+            //             // Get the specific opening and closing stock data for the split fiscal year
+            //             const openingStockData = item.openingStockByFiscalYear?.find(
+            //                 os => os.fiscalYear.equals(splitFiscalYear._id)
+            //             );
+
+            //             const closingStockData = item.closingStockByFiscalYear?.find(
+            //                 cs => cs.fiscalYear.equals(splitFiscalYear._id)
+            //             );
+
+            //             // Use the existing stock values from the source item
+            //             const currentStock = item.stock || 0;
+            //             const currentOpeningStock = item.openingStock || 0;
+
+            //             // Use purchase price from opening stock data or fallback to item's puPrice
+            //             const purchasePrice = openingStockData?.purchasePrice || item.puPrice || 0;
+            //             const openingStockBalance = purchasePrice * currentOpeningStock;
+
+            //             console.log(`Cloning item: ${item.name}, Stock: ${currentStock}, Opening Stock: ${currentOpeningStock}, Purchase Price: ${purchasePrice}`);
+
+            //             // Clone ALL stock entries (no fiscalYear filtering since it doesn't exist in schema)
+            //             const clonedStockEntries = item.stockEntries.map(entry => {
+            //                 const clonedEntry = {
+            //                     ...entry.toObject(),
+            //                     _id: new mongoose.Types.ObjectId() // Generate new ID for each entry
+            //                 };
+
+            //                 // Remove any purchaseBillId reference since it belongs to source company
+            //                 if (clonedEntry.purchaseBillId) {
+            //                     clonedEntry.purchaseBillId = undefined;
+            //                 }
+
+            //                 // Remove any sourceTransfer references
+            //                 if (clonedEntry.sourceTransfer) {
+            //                     clonedEntry.sourceTransfer = undefined;
+            //                 }
+
+            //                 // Recalculate expiry status for the new entry
+            //                 if (clonedEntry.expiryDate) {
+            //                     const today = new Date();
+            //                     const expiryDate = new Date(clonedEntry.expiryDate);
+            //                     const timeDiff = expiryDate.getTime() - today.getTime();
+            //                     const daysUntilExpiry = Math.ceil(timeDiff / (1000 * 3600 * 24));
+
+            //                     clonedEntry.daysUntilExpiry = daysUntilExpiry;
+
+            //                     if (daysUntilExpiry <= 0) {
+            //                         clonedEntry.expiryStatus = 'expired';
+            //                     } else if (daysUntilExpiry <= 30) {
+            //                         clonedEntry.expiryStatus = 'danger';
+            //                     } else if (daysUntilExpiry <= 90) {
+            //                         clonedEntry.expiryStatus = 'warning';
+            //                     } else {
+            //                         clonedEntry.expiryStatus = 'safe';
+            //                     }
+            //                 }
+
+            //                 return clonedEntry;
+            //             });
+
+            //             console.log(`Cloning ${clonedStockEntries.length} stock entries for item: ${item.name}`);
+
+            //             // Create new item in new company WITH CLONED STOCK DATA
+            //             const newItem = await Item.create([{
+            //                 name: item.name,
+            //                 code: item.code,
+            //                 barcode: item.barcode,
+            //                 itemsCompany: item.itemsCompany,
+            //                 category: item.category,
+            //                 unit: item.unit,
+            //                 mainUnit: item.mainUnit,
+            //                 puPrice: item.puPrice,
+            //                 price: item.price,
+            //                 WSUnit: item.WSUnit,
+            //                 company: newCompanyId,
+            //                 fiscalYear: [newFiscalYearId],
+            //                 originalFiscalYear: newFiscalYearId,
+            //                 stock: currentStock, // Clone existing stock
+            //                 openingStock: currentOpeningStock, // Clone existing opening stock
+            //                 minStock: item.minStock,
+            //                 maxStock: item.maxStock,
+            //                 reorderLevel: item.reorderLevel,
+            //                 isActive: item.isActive,
+            //                 vatStatus: item.vatStatus,
+            //                 vatRate: item.vatRate || 0,
+            //                 discount: item.discount || 0,
+            //                 description: item.description,
+            //                 hscode: item.hscode,
+            //                 manufacturer: item.manufacturer,
+            //                 brand: item.brand,
+            //                 // Clone opening stock data for the new fiscal year
+            //                 openingStockByFiscalYear: [{
+            //                     fiscalYear: newFiscalYearId,
+            //                     openingStock: currentOpeningStock,
+            //                     openingStockBalance: openingStockBalance.toString(),
+            //                     purchasePrice: purchasePrice.toString(),
+            //                     salesPrice: item.price || 0,
+            //                 }],
+            //                 // Clone closing stock data if it exists
+            //                 closingStockByFiscalYear: closingStockData ? [{
+            //                     fiscalYear: newFiscalYearId,
+            //                     closingStock: closingStockData.closingStock,
+            //                     openingStockValue: closingStockData.openingStockValue
+            //                 }] : [],
+            //                 // Clone initial opening stock if it exists
+            //                 initialOpeningStock: item.initialOpeningStock ? {
+            //                     initialFiscalYear: newFiscalYearId,
+            //                     openingStock: item.initialOpeningStock.openingStock,
+            //                     openingStockBalance: item.initialOpeningStock.openingStockBalance,
+            //                     purchasePrice: item.initialOpeningStock.purchasePrice,
+            //                     salesPrice: item.initialOpeningStock.salesPrice,
+            //                     date: new Date()
+            //                 } : undefined,
+            //                 // Clone ALL stock entries with new IDs
+            //                 stockEntries: clonedStockEntries,
+            //                 status: item.status || 'active',
+            //                 createdAt: new Date(),
+            //                 updatedAt: new Date()
+            //             }], { session });
+
+            //             return newItem[0]._id;
+            //         } catch (error) {
+            //             console.error(`Error cloning item ${item.name}:`, error);
+            //             throw error;
+            //         }
+            //     });
+
+            //     await Promise.all(itemCreationPromises);
+            //     itemsProcessed += batch.length;
+
+            //     const progress = 28 + (itemsProcessed / sourceItems.length * 30);
+            //     res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 58), message: `Cloned ${itemsProcessed}/${sourceItems.length} items with ${itemsProcessed > 0 ? sourceItems[0].stockEntries?.length || 0 : 0} stock entries each...` })}\n\n`);
+            // }
+
+            // Step 11: Process items in batches - WITH PROPER COMPOSITION ASSOCIATION
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 29, message: 'Cloning items with composition data...' })}\n\n`);
 
             const sourceItems = await Item.find({
                 company: sourceCompanyId,
                 fiscalYear: splitFiscalYear._id
-            }).session(session);
+            }).populate('composition').session(session); // Populate composition to access the data
 
             let itemsProcessed = 0;
             const itemBatchSize = 50;
@@ -2041,6 +1757,56 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
                 const itemCreationPromises = batch.map(async (item) => {
                     try {
+                        // Map composition references from old to new composition IDs
+                        const newCompositionIds = [];
+                        if (item.composition && item.composition.length > 0) {
+                            for (const comp of item.composition) {
+                                if (comp && comp._id) {
+                                    const newCompId = compositionMap.get(comp._id.toString());
+                                    if (newCompId) {
+                                        newCompositionIds.push(newCompId);
+                                        console.log(`Mapping composition for item ${item.name}: ${comp._id} -> ${newCompId} (${comp.name})`);
+                                    } else {
+                                        console.warn(`No mapping found for composition ${comp._id} in item ${item.name}`);
+                                    }
+                                }
+                            }
+                        }
+
+                        // Safe reference mapping function
+                        const getSafeReference = (oldId, mapping, fieldName) => {
+                            if (!oldId) {
+                                console.warn(`Item ${item.name} has undefined ${fieldName}`);
+                                return undefined;
+                            }
+
+                            const oldIdString = oldId.toString ? oldId.toString() : String(oldId);
+                            const newId = mapping.get(oldIdString);
+
+                            if (!newId) {
+                                console.warn(`No mapping found for ${fieldName}: ${oldIdString} in item ${item.name}`);
+                                return undefined;
+                            }
+
+                            return newId;
+                        };
+
+                        // Safely get all references
+                        const newItemsCompany = getSafeReference(item.itemsCompany, itemsCompanyMap, 'itemsCompany');
+                        const newCategory = getSafeReference(item.category, categoryMap, 'category');
+                        const newUnit = getSafeReference(item.unit, unitMap, 'unit');
+                        const newMainUnit = getSafeReference(item.mainUnit, mainUnitMap, 'mainUnit');
+
+                        // Validate required fields
+                        if (!newItemsCompany || !newCategory || !newUnit) {
+                            console.error(`Skipping item ${item.name} - missing required references:`, {
+                                itemsCompany: !!newItemsCompany,
+                                category: !!newCategory,
+                                unit: !!newUnit
+                            });
+                            return null; // Skip this item but don't break the process
+                        }
+
                         // Get the specific opening and closing stock data for the split fiscal year
                         const openingStockData = item.openingStockByFiscalYear?.find(
                             os => os.fiscalYear.equals(splitFiscalYear._id)
@@ -2056,9 +1822,10 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
                         // Use purchase price from opening stock data or fallback to item's puPrice
                         const purchasePrice = openingStockData?.purchasePrice || item.puPrice || 0;
-                        const openingStockBalance = purchasePrice * currentOpeningStock;
+                        const salesPrice = openingStockData?.salesPrice || item.price || 0;
+                        const openingStockValue = purchasePrice * currentOpeningStock;
 
-                        console.log(`Cloning item: ${item.name}, Stock: ${currentStock}, Opening Stock: ${currentOpeningStock}, Purchase Price: ${purchasePrice}`);
+                        console.log(`Cloning item: ${item.name}, Composition: ${newCompositionIds.length > 0 ? 'Yes' : 'No'}, Stock: ${currentStock}`);
 
                         // Clone ALL stock entries (no fiscalYear filtering since it doesn't exist in schema)
                         const clonedStockEntries = item.stockEntries.map(entry => {
@@ -2102,15 +1869,16 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
                         console.log(`Cloning ${clonedStockEntries.length} stock entries for item: ${item.name}`);
 
-                        // Create new item in new company WITH CLONED STOCK DATA
-                        const newItem = await Item.create([{
+                        // Create new item in new company WITH CLONED COMPOSITION DATA
+                        const newItemData = {
                             name: item.name,
                             code: item.code,
                             barcode: item.barcode,
-                            itemsCompany: item.itemsCompany,
-                            category: item.category,
-                            unit: item.unit,
-                            mainUnit: item.mainUnit,
+                            itemsCompany: newItemsCompany,
+                            category: newCategory,
+                            unit: newUnit,
+                            mainUnit: newMainUnit,
+                            composition: newCompositionIds, // Use the mapped composition IDs
                             puPrice: item.puPrice,
                             price: item.price,
                             WSUnit: item.WSUnit,
@@ -2134,23 +1902,25 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                             openingStockByFiscalYear: [{
                                 fiscalYear: newFiscalYearId,
                                 openingStock: currentOpeningStock,
-                                openingStockBalance: openingStockBalance.toString(),
-                                purchasePrice: purchasePrice.toString(),
-                                salesPrice: item.price || 0,
+                                openingStockValue: openingStockValue,
+                                purchasePrice: purchasePrice,
+                                salesPrice: salesPrice,
                             }],
                             // Clone closing stock data if it exists
                             closingStockByFiscalYear: closingStockData ? [{
                                 fiscalYear: newFiscalYearId,
                                 closingStock: closingStockData.closingStock,
-                                openingStockValue: closingStockData.openingStockValue
+                                openingStockValue: closingStockData.closingStockValue,
+                                purchasePrice: purchasePrice,
+                                salesPrice: salesPrice,
                             }] : [],
                             // Clone initial opening stock if it exists
                             initialOpeningStock: item.initialOpeningStock ? {
                                 initialFiscalYear: newFiscalYearId,
-                                openingStock: item.initialOpeningStock.openingStock,
-                                openingStockBalance: item.initialOpeningStock.openingStockBalance,
-                                purchasePrice: item.initialOpeningStock.purchasePrice,
-                                salesPrice: item.initialOpeningStock.salesPrice,
+                                openingStock: item.initialOpeningStock.openingStock || currentOpeningStock,
+                                openingStockValue: item.initialOpeningStock.openingStockValue || openingStockValue,
+                                purchasePrice: item.initialOpeningStock.purchasePrice || purchasePrice,
+                                salesPrice: item.initialOpeningStock.salesPrice || salesPrice,
                                 date: new Date()
                             } : undefined,
                             // Clone ALL stock entries with new IDs
@@ -2158,24 +1928,126 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                             status: item.status || 'active',
                             createdAt: new Date(),
                             updatedAt: new Date()
-                        }], { session });
+                        };
 
+                        const newItem = await Item.create([newItemData], { session });
+
+                        console.log(`Created item "${item.name}" with ${newCompositionIds.length} composition associations`);
                         return newItem[0]._id;
                     } catch (error) {
                         console.error(`Error cloning item ${item.name}:`, error);
-                        throw error;
+                        // Return null instead of throwing to continue processing other items
+                        return null;
                     }
                 });
 
-                await Promise.all(itemCreationPromises);
-                itemsProcessed += batch.length;
+                const batchResults = await Promise.all(itemCreationPromises);
+                const validResults = batchResults.filter(id => id !== null);
+                itemsProcessed += validResults.length;
 
-                const progress = 25 + (itemsProcessed / sourceItems.length * 30);
-                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 55), message: `Cloned ${itemsProcessed}/${sourceItems.length} items with ${itemsProcessed > 0 ? sourceItems[0].stockEntries?.length || 0 : 0} stock entries each...` })}\n\n`);
+                const progress = 29 + (itemsProcessed / sourceItems.length * 29);
+                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 58), message: `Cloned ${itemsProcessed}/${sourceItems.length} items with compositions...` })}\n\n`);
             }
 
-            // Step 5: Process accounts in batches - CLONE DIRECTLY FROM SOURCE ACCOUNTS
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 55, message: 'Cloning accounts with balance data...' })}\n\n`);
+            // // Step 11: Process accounts in batches - CLONE DIRECTLY FROM SOURCE ACCOUNTS
+            // res.write(`data: ${JSON.stringify({ type: 'progress', value: 58, message: 'Cloning accounts with balance data...' })}\n\n`);
+
+            // const sourceAccounts = await Account.find({
+            //     company: sourceCompanyId,
+            //     fiscalYear: splitFiscalYear._id
+            // }).session(session);
+
+            // let accountsProcessed = 0;
+            // const accountBatchSize = 50;
+
+            // for (let i = 0; i < sourceAccounts.length; i += accountBatchSize) {
+            //     const batch = sourceAccounts.slice(i, i + accountBatchSize);
+
+            //     const accountCreationPromises = batch.map(async (account) => {
+            //         try {
+            //             // Get the specific opening and closing balance data for the split fiscal year
+            //             const openingBalanceData = account.openingBalanceByFiscalYear?.find(
+            //                 ob => ob.fiscalYear.equals(splitFiscalYear._id)
+            //             );
+
+            //             const closingBalanceData = account.closingBalanceByFiscalYear?.find(
+            //                 cb => cb.fiscalYear.equals(splitFiscalYear._id)
+            //             );
+
+            //             // Use existing balance values from the source account
+            //             const currentOpeningBalance = account.openingBalance || { amount: 0, type: 'Dr' };
+
+            //             console.log(`Cloning account: ${account.name}, Balance: ${currentOpeningBalance.amount} ${currentOpeningBalance.type}`);
+
+            //             // Create new account in new company WITH CLONED BALANCE DATA
+            //             const newAccount = await Account.create([{
+            //                 name: account.name,
+            //                 address: account.address,
+            //                 ward: account.ward,
+            //                 phone: account.phone,
+            //                 pan: account.pan,
+            //                 contactperson: account.contactperson,
+            //                 email: account.email,
+            //                 type: account.type,
+            //                 companyGroups: account.companyGroups,
+            //                 company: newCompanyId,
+            //                 fiscalYear: [newFiscalYearId],
+            //                 originalFiscalYear: newFiscalYearId,
+            //                 creditLimit: account.creditLimit,
+            //                 // Clone opening balance
+            //                 openingBalance: {
+            //                     fiscalYear: newFiscalYearId,
+            //                     amount: currentOpeningBalance.amount,
+            //                     type: currentOpeningBalance.type,
+            //                     date: new Date()
+            //                 },
+            //                 // Clone opening balance by fiscal year
+            //                 openingBalanceByFiscalYear: [{
+            //                     fiscalYear: newFiscalYearId,
+            //                     amount: currentOpeningBalance.amount,
+            //                     type: currentOpeningBalance.type,
+            //                     date: new Date()
+            //                 }],
+            //                 // Clone closing balance data if it exists
+            //                 closingBalanceByFiscalYear: [{
+            //                     fiscalYear: newFiscalYearId,
+            //                     amount: currentOpeningBalance.amount,
+            //                     type: currentOpeningBalance.type,
+            //                     date: new Date()
+            //                 }],
+            //                 // Clone initial opening balance if it exists
+            //                 initialOpeningBalance: account.initialOpeningBalance ? {
+            //                     initialFiscalYear: newFiscalYearId,
+            //                     amount: currentOpeningBalance.amount,
+            //                     type: currentOpeningBalance.type,
+            //                     date: new Date()
+            //                 } : undefined,
+            //                 openingBalanceDate: new Date(),
+            //                 isActive: account.isActive,
+            //                 defaultCashAccount: account.defaultCashAccount,
+            //                 createdAt: new Date(),
+            //                 updatedAt: new Date()
+            //             }], { session });
+
+            //             return newAccount[0]._id;
+            //         } catch (error) {
+            //             console.error(`Error cloning account ${account.name}:`, error);
+            //             throw error;
+            //         }
+            //     });
+
+            //     await Promise.all(accountCreationPromises);
+            //     accountsProcessed += batch.length;
+
+            //     const progress = 58 + (accountsProcessed / sourceAccounts.length * 25);
+            //     res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 83), message: `Cloned ${accountsProcessed}/${sourceAccounts.length} accounts with balance data...` })}\n\n`);
+            // }
+
+            // Step 11: Process accounts in batches - CLONE DIRECTLY FROM SOURCE ACCOUNTS
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 58, message: 'Cloning accounts with balance data...' })}\n\n`);
+
+            // Convert the start date to YYYY-MM-DD format
+            // const startDateObj = new Date(splitFiscalYear.startDate);
 
             const sourceAccounts = await Account.find({
                 company: sourceCompanyId,
@@ -2202,7 +2074,10 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                         // Use existing balance values from the source account
                         const currentOpeningBalance = account.openingBalance || { amount: 0, type: 'Dr' };
 
-                        console.log(`Cloning account: ${account.name}, Balance: ${currentOpeningBalance.amount} ${currentOpeningBalance.type}`);
+                        // 🔥 FIX: Get the new company group ID from the mapping
+                        const newCompanyGroupId = companyGroupMap.get(account.companyGroups?.toString());
+
+                        console.log(`Cloning account: ${account.name}, CompanyGroup: ${account.companyGroups} -> ${newCompanyGroupId}, Balance: ${currentOpeningBalance.amount} ${currentOpeningBalance.type}`);
 
                         // Create new account in new company WITH CLONED BALANCE DATA
                         const newAccount = await Account.create([{
@@ -2214,7 +2089,8 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                             contactperson: account.contactperson,
                             email: account.email,
                             type: account.type,
-                            companyGroups: account.companyGroups,
+                            // 🔥 FIX: Use the new company group ID instead of the old one
+                            companyGroups: newCompanyGroupId || account.companyGroups,
                             company: newCompanyId,
                             fiscalYear: [newFiscalYearId],
                             originalFiscalYear: newFiscalYearId,
@@ -2224,34 +2100,34 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                                 fiscalYear: newFiscalYearId,
                                 amount: currentOpeningBalance.amount,
                                 type: currentOpeningBalance.type,
-                                date: new Date()
+                                date: startDateObj
                             },
                             // Clone opening balance by fiscal year
                             openingBalanceByFiscalYear: [{
                                 fiscalYear: newFiscalYearId,
                                 amount: currentOpeningBalance.amount,
                                 type: currentOpeningBalance.type,
-                                date: new Date()
+                                date: startDateObj
                             }],
                             // Clone closing balance data if it exists
                             closingBalanceByFiscalYear: [{
                                 fiscalYear: newFiscalYearId,
                                 amount: currentOpeningBalance.amount,
                                 type: currentOpeningBalance.type,
-                                date: new Date()
+                                date: startDateObj
                             }],
                             // Clone initial opening balance if it exists
                             initialOpeningBalance: account.initialOpeningBalance ? {
                                 initialFiscalYear: newFiscalYearId,
                                 amount: currentOpeningBalance.amount,
                                 type: currentOpeningBalance.type,
-                                date: new Date()
+                                date: startDateObj
                             } : undefined,
-                            openingBalanceDate: new Date(),
+                            openingBalanceDate: startDateObj,
                             isActive: account.isActive,
                             defaultCashAccount: account.defaultCashAccount,
-                            createdAt: new Date(),
-                            updatedAt: new Date()
+                            createdAt: startDateObj,
+                            updatedAt: startDateObj
                         }], { session });
 
                         return newAccount[0]._id;
@@ -2264,19 +2140,19 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 await Promise.all(accountCreationPromises);
                 accountsProcessed += batch.length;
 
-                const progress = 55 + (accountsProcessed / sourceAccounts.length * 25);
-                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 80), message: `Cloned ${accountsProcessed}/${sourceAccounts.length} accounts with balance data...` })}\n\n`);
+                const progress = 58 + (accountsProcessed / sourceAccounts.length * 25);
+                res.write(`data: ${JSON.stringify({ type: 'progress', value: Math.min(progress, 83), message: `Cloned ${accountsProcessed}/${sourceAccounts.length} accounts with balance data...` })}\n\n`);
             }
 
-            // Step 6: Copy transactions
-            res.write(`data: ${JSON.stringify({ type: 'progress', value: 80, message: 'Copying transactions...' })}\n\n`);
+            // Step 12: Copy transactions
+            res.write(`data: ${JSON.stringify({ type: 'progress', value: 83, message: 'Copying transactions...' })}\n\n`);
 
             const sourceTransactions = await Transaction.find({
                 company: sourceCompanyId,
                 fiscalYear: splitFiscalYear._id
             }).populate('item account contraAccount').session(session);
 
-            // Step 7: Initialize bill counters
+            // Step 13: Initialize bill counters
             res.write(`data: ${JSON.stringify({ type: 'progress', value: 90, message: 'Initializing counters...' })}\n\n`);
 
             const transactionTypes = [
@@ -2293,7 +2169,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                 }], { session });
             }));
 
-            // Step 8: Clean up source company if requested
+            // Step 14: Clean up source company if requested
             if (shouldDeleteAfterSplit) {
                 res.write(`data: ${JSON.stringify({ type: 'progress', value: 95, message: 'Cleaning up source company...' })}\n\n`);
 
@@ -2304,14 +2180,14 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                     transactionsDeleted: 0
                 };
 
-                // 8.1: Prevent deletion of current fiscal year
+                // 14.1: Prevent deletion of current fiscal year
                 if (splitFiscalYear._id.equals(req.session.currentFiscalYear?.id)) {
                     res.write(`data: ${JSON.stringify({ type: 'error', error: 'Cannot delete the current active fiscal year. Switch to another fiscal year first.' })}\n\n`);
                     res.end();
                     return;
                 }
 
-                // 8.2: Check if it's the only fiscal year in source company
+                // 14.2: Check if it's the only fiscal year in source company
                 const fiscalYearCount = await FiscalYear.countDocuments({
                     company: sourceCompanyId
                 }).session(session);
@@ -2324,7 +2200,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
                 res.write(`data: ${JSON.stringify({ type: 'progress', value: 96, message: 'Deleting transactions...' })}\n\n`);
 
-                // 8.3: Delete transactions for this fiscal year
+                // 14.3: Delete transactions for this fiscal year
                 const transactionResult = await Transaction.deleteMany({
                     company: sourceCompanyId,
                     fiscalYear: splitFiscalYear._id
@@ -2333,7 +2209,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
                 res.write(`data: ${JSON.stringify({ type: 'progress', value: 97, message: 'Cleaning up items...' })}\n\n`);
 
-                // 8.4: Delete items originally created in this fiscal year
+                // 14.4: Delete items originally created in this fiscal year
                 const itemsToDelete = await Item.find({
                     company: sourceCompanyId,
                     originalFiscalYear: splitFiscalYear._id
@@ -2356,7 +2232,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                     deletionStats.itemsDeleted = itemResult.deletedCount;
                 }
 
-                // 8.5: Remove fiscal year references from remaining items
+                // 14.5: Remove fiscal year references from remaining items
                 await Item.updateMany(
                     {
                         company: sourceCompanyId,
@@ -2375,7 +2251,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
                 res.write(`data: ${JSON.stringify({ type: 'progress', value: 98, message: 'Cleaning up accounts...' })}\n\n`);
 
-                // 8.6: Delete accounts created in this fiscal year
+                // 14.6: Delete accounts created in this fiscal year
                 const accountsToDelete = await Account.find({
                     company: sourceCompanyId,
                     $or: [
@@ -2404,7 +2280,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                     deletionStats.accountsDeleted = accountResult.deletedCount;
                 }
 
-                // 8.7: Remove references from remaining accounts
+                // 14.7: Remove references from remaining accounts
                 const latestFiscalYear = await FiscalYear.findOne({
                     company: sourceCompanyId,
                     _id: { $ne: splitFiscalYear._id }
@@ -2428,7 +2304,7 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
 
                 res.write(`data: ${JSON.stringify({ type: 'progress', value: 99, message: 'Removing supporting records...' })}\n\n`);
 
-                // 8.8: Delete supporting records
+                // 14.8: Delete supporting records
                 await BillCounter.deleteMany({
                     company: sourceCompanyId,
                     fiscalYear: splitFiscalYear._id
@@ -2439,10 +2315,10 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                     fiscalYear: splitFiscalYear._id
                 }).session(session);
 
-                // 8.9: Finally delete the fiscal year itself
+                // 14.9: Finally delete the fiscal year itself
                 await FiscalYear.findByIdAndDelete(splitFiscalYear._id).session(session);
 
-                // 8.10: Update session if needed
+                // 14.10: Update session if needed
                 if (req.session.currentFiscalYear && req.session.currentFiscalYear.id === splitFiscalYear._id.toString()) {
                     if (latestFiscalYear) {
                         req.session.currentFiscalYear = {
@@ -2474,6 +2350,13 @@ router.get('/split-fiscal-year', ensureAuthenticated, ensureCompanySelected, asy
                         name: splitFiscalYear.name
                     },
                     statistics: {
+                        usersCopied: usersProcessed,
+                        companyGroupsCopied: companyGroupsProcessed,
+                        categoriesCopied: categoriesProcessed,
+                        itemsCompaniesCopied: itemsCompaniesProcessed,
+                        mainUnitsCopied: mainUnitsProcessed,
+                        compositionsCopied: compositionsProcessed,
+                        unitsCopied: unitsProcessed,
                         itemsCopied: itemsProcessed,
                         accountsCopied: accountsProcessed,
                         transactionsCount: sourceTransactions.length

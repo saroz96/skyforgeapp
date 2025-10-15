@@ -92,15 +92,31 @@ const AgeingReportAllAccounts = () => {
         }
     }, []);
 
+    // const formatCurrency = (num) => {
+    //     const number = typeof num === 'string' ? parseFloat(num.replace(/,/g, '')) : Number(num) || 0;
+    //     if (company.dateFormat === 'nepali') {
+    //         return number.toLocaleString('en-IN', {
+    //             minimumFractionDigits: 2,
+    //             maximumFractionDigits: 2
+    //         });
+    //     }
+    //     return number.toLocaleString('en-US', {
+    //         minimumFractionDigits: 2,
+    //         maximumFractionDigits: 2
+    //     });
+    // };
+
     const formatCurrency = (num) => {
         const number = typeof num === 'string' ? parseFloat(num.replace(/,/g, '')) : Number(num) || 0;
+        const absoluteNumber = Math.abs(number); // Take absolute value to remove negative sign
+
         if (company.dateFormat === 'nepali') {
-            return number.toLocaleString('en-IN', {
+            return absoluteNumber.toLocaleString('en-IN', {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2
             });
         }
-        return number.toLocaleString('en-US', {
+        return absoluteNumber.toLocaleString('en-US', {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
         });

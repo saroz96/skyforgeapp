@@ -318,7 +318,6 @@ const Statement = () => {
         let tableContent = `
     <style>
         @page {
-            size: A4 landscape;
             margin: 10mm;
         }
         body { 
@@ -456,6 +455,7 @@ const Statement = () => {
     `);
         printWindow.document.close();
     };
+
     const formatBalance = (amount) => {
         return amount > 0 ? `${amount.toFixed(2)} Dr` : `${(-amount).toFixed(2)} Cr`;
     };
@@ -686,6 +686,7 @@ const Statement = () => {
                                 <i className="fas fa-print"></i>Print
                             </button>
                         </div>
+                        
                         <div className="col-md-10 d-flex align-items-end">
                             <span className="badge bg-primary fs-6">
                                 <strong>Party Name:</strong> {data.partyName}

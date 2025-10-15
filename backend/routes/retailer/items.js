@@ -394,7 +394,7 @@ router.get('/items/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected,
 
         // Initialize opening stock values with defaults
         let openingStock = 0;
-        let openingStockBalance = 0;
+        let openingStockValue = 0;
         let salesPrice = 0;
         let purchasePrice = 0;
 
@@ -406,7 +406,7 @@ router.get('/items/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected,
 
             if (openingStockForFiscalYear) {
                 openingStock = openingStockForFiscalYear.openingStock || 0;
-                openingStockBalance = openingStockForFiscalYear.openingStockBalance || 0;
+                openingStockValue = openingStockForFiscalYear.openingStockValue || 0;
                 salesPrice = openingStockForFiscalYear.salesPrice || 0;
                 purchasePrice = openingStockForFiscalYear.purchasePrice || 0;
             }
@@ -444,7 +444,7 @@ router.get('/items/:id', isLoggedIn, ensureAuthenticated, ensureCompanySelected,
                 hasTransactions: hasTransactions,
                 stockInfo: {
                     openingStock,
-                    openingStockBalance,
+                    openingStockValue,
                     salesPrice,
                     purchasePrice
                 },

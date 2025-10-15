@@ -12,8 +12,8 @@ import AccountsModal from './accounts/AccountModal';
 const Header = () => {
   const { logout, currentUser } = useAuth();
   const { headerDraftSave, setHeaderDraftSave, clearHeaderDraft } = usePageNotRefreshContext();
-      const [showAccountsModal, setShowAccountsModal] = useState(false);
-  
+  const [showAccountsModal, setShowAccountsModal] = useState(false);
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState('light');
   const navigate = useNavigate();
@@ -707,21 +707,15 @@ const Header = () => {
                       <Link to="#">Ageing</Link>
                       <ul className="sub-menu">
                         {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Account' ||
-                          user?.isAdmin || user?.menuPermissions?.get('ageingFIFO')) && (
+                          user?.isAdmin || user?.menuPermissions?.get('ageingAllParty')) && (
                             <li className="menu-item">
-                              <Link to="/aging/accounts">Ageing(FIFO)</Link>
+                              <Link to="/retailer/ageing-report/all-accounts">All Party</Link>
                             </li>
                           )}
                         {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Account' ||
                           user?.isAdmin || user?.menuPermissions?.get('ageingDayWise')) && (
                             <li className="menu-item">
-                              <Link to="/day-count-aging">Day Wise</Link>
-                            </li>
-                          )}
-                        {(user?.role === 'ADMINISTRATOR' || user?.role === 'Supervisor' || user?.role === 'Account' ||
-                          user?.isAdmin || user?.menuPermissions?.get('ageingAllParty')) && (
-                            <li className="menu-item">
-                              <Link to="/retailer/ageing-report/all-accounts">All Party</Link>
+                              <Link to="/retailer/day-count-aging">Day Wise</Link>
                             </li>
                           )}
                       </ul>
@@ -953,14 +947,14 @@ const Header = () => {
               </button>
             )}
 
-             {/* Accounts Modal */}
+            {/* Accounts Modal */}
             <AccountsModal
-                show={showAccountsModal}
-                onClose={() => setShowAccountsModal(false)}
-                onAccountCreated={(accountData) => {
-                    // Handle account creation if needed
-                    console.log('Account created:', accountData);
-                }}
+              show={showAccountsModal}
+              onClose={() => setShowAccountsModal(false)}
+              onAccountCreated={(accountData) => {
+                // Handle account creation if needed
+                console.log('Account created:', accountData);
+              }}
             />
 
 

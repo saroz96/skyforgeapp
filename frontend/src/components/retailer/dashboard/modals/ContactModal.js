@@ -43,7 +43,7 @@ const ContactModal = ({ show, onHide }) => {
             const response = await axios.get('/api/retailer/contacts');
             // Handle both response formats - check if data has success property
             const responseData = response.data;
-            
+
             if (responseData.success) {
                 // Format: { success: true, data: [...] }
                 const freshContacts = responseData.data || [];
@@ -79,11 +79,11 @@ const ContactModal = ({ show, onHide }) => {
     const handleSearch = (e) => {
         const query = e.target.value.toLowerCase();
         setSearchQuery(query);
-        
+
         // Determine which data source to use for filtering
-        const sourceContacts = loadingState.isFresh ? contacts : 
-                             (contactDraftSave?.contacts || contacts);
-        
+        const sourceContacts = loadingState.isFresh ? contacts :
+            (contactDraftSave?.contacts || contacts);
+
         const filtered = (sourceContacts || []).filter(contact =>
             (contact.name && contact.name.toLowerCase().includes(query)) ||
             (contact.address && contact.address.toLowerCase().includes(query)) ||
@@ -124,13 +124,13 @@ const ContactModal = ({ show, onHide }) => {
         if (rowRefs.current[index] && listRef.current) {
             const rowElement = rowRefs.current[index];
             const listContainer = listRef.current;
-            
+
             // Calculate positions
             const rowTop = rowElement.offsetTop;
             const rowBottom = rowTop + rowElement.offsetHeight;
             const containerTop = listContainer.scrollTop;
             const containerBottom = containerTop + listContainer.clientHeight;
-            
+
             // Check if the row is not fully visible
             if (rowTop < containerTop) {
                 // Row is above the visible area
@@ -150,18 +150,18 @@ const ContactModal = ({ show, onHide }) => {
     // Determine which data to display with proper null checks
     const displayContacts = loadingState.isFresh ? contacts :
         (contactDraftSave?.contacts || contacts || []);
-    
-    const displayFilteredContacts = loadingState.isFresh ? 
+
+    const displayFilteredContacts = loadingState.isFresh ?
         (searchQuery ? (filteredContacts || []) : (contacts || [])) :
         (contactDraftSave?.contacts ?
-            (searchQuery ? 
+            (searchQuery ?
                 (contactDraftSave.contacts || []).filter(contact =>
                     (contact.name && contact.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
                     (contact.address && contact.address.toLowerCase().includes(searchQuery.toLowerCase())) ||
                     (contact.phone && contact.phone.toLowerCase().includes(searchQuery.toLowerCase())) ||
                     (contact.email && contact.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
                     (contact.contactperson && contact.contactperson.toLowerCase().includes(searchQuery.toLowerCase()))
-                ) : 
+                ) :
                 (contactDraftSave.contacts || [])
             ) :
             (filteredContacts || []));
